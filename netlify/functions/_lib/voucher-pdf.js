@@ -58,9 +58,15 @@ function fitFontSize(font, text, initialSize, maxWidth, minSize = 9) {
 
 /**
  * Erzeugt die Einlöse- & Prüf-URL für den individuellen QR-Code auf dem Gutschein.
+ * Auf Vorschau-Branches (Deploy Preview) wird automatisch DEPLOY_PRIME_URL genutzt,
+ * im Live-Betrieb auf main immer https://hall-escape.de.
  */
 function buildVoucherQrUrl(voucherCode) {
-  const baseUrl = (process.env.URL || 'https://hall-escape.de').replace(/\/$/, '');
+  const rawBaseUrl =
+    process.env.CONTEXT && process.env.CONTEXT !== 'production' && process.env.DEPLOY_PRIME_URL
+      ? process.env.DEPLOY_PRIME_URL
+      : process.env.URL || 'https://hall-escape.de';
+  const baseUrl = rawBaseUrl.replace(/\/$/, '');
   return `${baseUrl}/?gutschein=${encodeURIComponent(voucherCode)}#anfrage`;
 }
 

@@ -23,6 +23,7 @@ const createCheckout = require('../netlify/functions/create-checkout');
 const downloadVoucher = require('../netlify/functions/download-voucher');
 const stripeWebhook = require('../netlify/functions/stripe-webhook');
 const adminVoucher = require('../netlify/functions/admin-voucher');
+const voucherStatus = require('../netlify/functions/voucher-status');
 
 async function run() {
   console.log('1/6 Prüfe Code-Generierung, Metadaten-Parser & Sanitizer ...');
@@ -202,6 +203,13 @@ async function run() {
     queryStringParameters: { code: '__ping__' },
   });
   assert.strictEqual(resRightAdmin.statusCode, 200);
+
+  // Öffentlicher Status-Check: ungültiges Format -> 400
+  const resBadFormat = await voucherStatus.handler({
+    httpMethod: 'GET',
+    queryStringParameters: { code: 'INVALID-123' },
+  });
+  assert.strictEqual(resBadFormat.statusCode, 400);
 
   console.log('\nALLE 6 TESTSUITEN (INKL. 5x GUTSCHEIN-KAUF) ERFOLGREICH BESTANDEN!');
 }
