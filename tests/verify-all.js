@@ -199,10 +199,35 @@ async function run() {
 
   const resRightAdmin = await adminVoucher.handler({
     httpMethod: 'GET',
-    headers: { 'x-admin-secret': 'super_secret_scanner_pin_2026' },
+    headers: { 'x-admin-secret': 'super_secret_scanner_pin_2026', 'x-nf-client-connection-ip': '198.51.100.7' },
     queryStringParameters: { code: '__ping__' },
   });
   assert.strictEqual(resRightAdmin.statusCode, 200);
+
+  // Brute-Force-Sperre prüfen (5 Fehlversuche von einer Angreifer-IP -> 429 Sperre)
+  const attackerIp = '203.0.113.99';
+  for (let attempt = 1; attempt <= 4; attempt++) {
+    const resFail = await adminVoucher.handler({
+      httpMethod: 'GET',
+      headers: { 'x-admin-secret': 'wrong_attempt_' + attempt, 'x-nf-client-connection-ip': attackerIp },
+      queryStringParameters: { code: '__ping__' },
+    });
+    assert.strictEqual(resFail.statusCode, 401);
+  }
+  const resFifthFail = await adminVoucher.handler({
+    httpMethod: 'GET',
+    headers: { 'x-admin-secret': 'wrong_attempt_5', 'x-nf-client-connection-ip': attackerIp },
+    queryStringParameters: { code: '__ping__' },
+  });
+  assert.strictEqual(resFifthFail.statusCode, 429, '5. Fehlversuch muss 429 Sperre auslösen');
+
+  // Selbst das richtige Passwort wird während aktiver Sperre dieser IP abgewiesen
+  const resWhileLocked = await adminVoucher.handler({
+    httpMethod: 'GET',
+    headers: { 'x-admin-secret': 'super_secret_scanner_pin_2026', 'x-nf-client-connection-ip': attackerIp },
+    queryStringParameters: { code: '__ping__' },
+  });
+  assert.strictEqual(resWhileLocked.statusCode, 429, 'Gesperrte IP muss gesperrt bleiben');
 
   // Öffentlicher Status-Check: ungültiges Format -> 400
   const resBadFormat = await voucherStatus.handler({
