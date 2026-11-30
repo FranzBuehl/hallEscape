@@ -178,16 +178,17 @@
 
               <!-- 1. Anzahl auswählen (1 bis 5) -->
               <div>
-                <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2.5">
-                  Anzahl Gutscheine wählen
+                <label for="voucherQuantity" class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
+                  Anzahl Gutscheine
                 </label>
-                <div id="quantitySelector" class="grid grid-cols-5 gap-2.5" role="radiogroup" aria-label="Anzahl Gutscheine">
-                  <button type="button" data-qty="1" class="qty-btn py-3 rounded-xl font-bold text-sm border-2 border-amber-500 bg-amber-50 text-slate-900 shadow-xs transition-all">1</button>
-                  <button type="button" data-qty="2" class="qty-btn py-3 rounded-xl font-bold text-sm border border-slate-300 bg-white hover:border-amber-400 text-slate-700 transition-all">2</button>
-                  <button type="button" data-qty="3" class="qty-btn py-3 rounded-xl font-bold text-sm border border-slate-300 bg-white hover:border-amber-400 text-slate-700 transition-all">3</button>
-                  <button type="button" data-qty="4" class="qty-btn py-3 rounded-xl font-bold text-sm border border-slate-300 bg-white hover:border-amber-400 text-slate-700 transition-all">4</button>
-                  <button type="button" data-qty="5" class="qty-btn py-3 rounded-xl font-bold text-sm border border-slate-300 bg-white hover:border-amber-400 text-slate-700 transition-all">5</button>
-                </div>
+                <select id="voucherQuantity" name="quantity"
+                        class="w-full sm:w-72 px-4 py-3 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500 text-sm font-semibold text-slate-800 bg-white">
+                  <option value="1" selected>1 Gutschein (60,00 €)</option>
+                  <option value="2">2 Gutscheine (120,00 €)</option>
+                  <option value="3">3 Gutscheine (180,00 €)</option>
+                  <option value="4">4 Gutscheine (240,00 €)</option>
+                  <option value="5">5 Gutscheine (300,00 €)</option>
+                </select>
               </div>
 
               <!-- 2. Dynamische Personalisierungsfelder je Gutschein -->
@@ -318,7 +319,7 @@
       const previewTabsWrapper = document.getElementById('previewTabsWrapper');
       const previewTabs = document.getElementById('previewTabs');
 
-      const qtyButtons = document.querySelectorAll('.qty-btn');
+      const quantitySelect = document.getElementById('voucherQuantity');
       const fieldsContainer = document.getElementById('voucherFieldsContainer');
       const copySenderToAllBtn = document.getElementById('copySenderToAllBtn');
 
@@ -390,17 +391,6 @@
         if (!voucherBuyBtn.disabled) {
           voucherBuyBtnLabel.textContent = 'Zahlungspflichtig bestellen';
         }
-
-        qtyButtons.forEach((btn) => {
-          const q = Number(btn.getAttribute('data-qty'));
-          if (q === currentQty) {
-            btn.className =
-              'qty-btn py-3 rounded-xl font-bold text-sm border-2 border-amber-500 bg-amber-50 text-slate-900 shadow-xs transition-all';
-          } else {
-            btn.className =
-              'qty-btn py-3 rounded-xl font-bold text-sm border border-slate-300 bg-white hover:border-amber-400 text-slate-700 transition-all';
-          }
-        });
 
         if (currentQty > 1) {
           copySenderToAllBtn.classList.remove('hidden');
@@ -500,14 +490,14 @@
         }
       }
 
-      qtyButtons.forEach((btn) => {
-        btn.addEventListener('click', () => {
-          currentQty = Number(btn.getAttribute('data-qty')) || 1;
+      if (quantitySelect) {
+        quantitySelect.addEventListener('change', () => {
+          currentQty = Number(quantitySelect.value) || 1;
           renderVoucherFields();
           updatePrices();
           updateLivePreview();
         });
-      });
+      }
 
       copySenderToAllBtn.addEventListener('click', () => {
         const firstSender = voucherState[0].senderName;
