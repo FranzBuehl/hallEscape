@@ -4,6 +4,48 @@
   command = "npm run build"
   publish = "."
 
+[functions]
+  directory = "netlify/functions"
+  node_bundler = "esbuild"
+  included_files = ["netlify/functions/_assets/**"]
+
+# Schutz interner Projekt-, Konfigurations- und Vorlagendateien vor Direktzugriff
+[[redirects]]
+  from = "/netlify/*"
+  to = "/404.html"
+  status = 404
+  force = true
+
+[[redirects]]
+  from = "/src/*"
+  to = "/404.html"
+  status = 404
+  force = true
+
+[[redirects]]
+  from = "/tests/*"
+  to = "/404.html"
+  status = 404
+  force = true
+
+[[redirects]]
+  from = "/package.json"
+  to = "/404.html"
+  status = 404
+  force = true
+
+[[redirects]]
+  from = "/package-lock.json"
+  to = "/404.html"
+  status = 404
+  force = true
+
+[[redirects]]
+  from = "/tailwind.config.js"
+  to = "/404.html"
+  status = 404
+  force = true
+
 # Erweiterte Security-Header gegen Angriffsversuche
 [[headers]]
   for = "/*"
@@ -16,9 +58,9 @@
     X-Content-Type-Options = "nosniff"
     # Privatsphäre bei externen Links
     Referrer-Policy = "strict-origin-when-cross-origin"
-    # Zugriff auf Browser-Hardware einschränken
-    Permissions-Policy = "geolocation=(), microphone=(), camera=()"
+    # Zugriff auf Browser-Hardware einschränken (Kamera auf eigener Domain für /check.html erlaubt)
+    Permissions-Policy = "geolocation=(), microphone=(), camera=(self)"
     # HTTPS Erzwingung (HSTS)
     Strict-Transport-Security = "max-age=31536000; includeSubDomains; preload"
-    # Robuste Content Security Policy
-    Content-Security-Policy = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none';"
+    # Robuste Content Security Policy (inkl. Freigabe für Stripe Checkout & lokalen QR-Kamera-Stream)
+    Content-Security-Policy = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self' https://api.stripe.com; form-action 'self' https://checkout.stripe.com; frame-ancestors 'none';"

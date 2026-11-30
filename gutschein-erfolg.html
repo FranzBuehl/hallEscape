@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dein Gutschein | Hall Escape</title>
+  <meta name="robots" content="noindex, nofollow">
+  <link rel="icon" type="image/jpeg" href="assets/images/logo.jpg">
+  <link rel="stylesheet" href="assets/css/styles.css">
+</head>
+<body class="bg-slate-50 text-slate-800 font-sans antialiased min-h-screen flex flex-col justify-between">
+
+  <header class="bg-white border-b border-slate-200 py-6">
+    <div class="max-w-4xl mx-auto px-4 sm:px-6 flex items-center justify-between">
+      <a href="index.html" class="flex items-center gap-3">
+        <img src="/.netlify/images?url=/assets/images/logo.webp&w=96&h=96&fit=cover&q=80" alt="Logo" width="40" height="40" decoding="async" class="w-10 h-10 rounded-full border-2 border-amber-500">
+        <span class="font-bold text-slate-900 text-lg tracking-tight">Hall Escape</span>
+      </a>
+      <a href="index.html" class="text-sm font-semibold text-amber-600 hover:text-amber-700">← Zurück zur Startseite</a>
+    </div>
+  </header>
+
+  <main class="max-w-2xl w-full mx-auto px-4 py-12 sm:py-16">
+    <div class="bg-white rounded-3xl p-8 sm:p-12 border border-slate-200 shadow-xl">
+
+      <!-- Ladezustand -->
+      <div id="stateLoading" class="text-center space-y-4 py-6">
+        <div class="w-14 h-14 rounded-full border-4 border-amber-200 border-t-amber-500 animate-spin mx-auto"></div>
+        <h1 class="text-2xl font-bold text-slate-900">Zahlung wird geprüft &amp; Gutschein erstellt …</h1>
+        <p class="text-sm text-slate-600">Einen kleinen Moment bitte, dein personalisierter Gutschein ist gleich bereit.</p>
+      </div>
+
+      <!-- Erfolgszustand -->
+      <div id="stateSuccess" class="hidden space-y-6">
+        <div class="text-center space-y-3">
+          <div class="w-16 h-16 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto">
+            <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.25">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5" />
+            </svg>
+          </div>
+          <h1 class="text-2xl sm:text-3xl font-bold text-slate-900">Vielen Dank für deinen Kauf!</h1>
+          <p class="text-slate-600 text-sm leading-relaxed max-w-lg mx-auto">
+            Dein Hall Escape Gutschein ist fertig. Du kannst ihn jetzt direkt als druckfertiges DIN-A4-PDF herunterladen. Zusätzlich haben wir dir den Gutschein und deinen Kaufbeleg per E-Mail<span id="buyerEmailText"></span> geschickt.
+          </p>
+        </div>
+
+        <!-- Gutschein-Zusammenfassung -->
+        <div class="bg-amber-50/70 border border-amber-200 rounded-2xl p-6 space-y-3">
+          <div class="text-xs font-bold uppercase tracking-wider text-amber-700">Deine Gutscheindaten</div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+            <div>
+              <span class="block text-xs text-slate-500">Gutscheinnummer</span>
+              <span id="voucherCodeDisplay" class="font-mono font-bold text-lg text-slate-900 tracking-wide">—</span>
+            </div>
+            <div>
+              <span class="block text-xs text-slate-500">Ausgestellt am / Gültig bis</span>
+              <span id="voucherDateDisplay" class="font-semibold text-slate-800">—</span>
+            </div>
+            <div id="recipientRow" class="hidden">
+              <span class="block text-xs text-slate-500">Für</span>
+              <span id="recipientDisplay" class="font-medium text-slate-800"></span>
+            </div>
+            <div id="senderRow" class="hidden">
+              <span class="block text-xs text-slate-500">Von</span>
+              <span id="senderDisplay" class="font-medium text-slate-800"></span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Primärer PDF-Download-Button -->
+        <div class="space-y-3 pt-2">
+          <a id="downloadPdfBtn" href="#"
+             class="flex items-center justify-center gap-2.5 w-full py-4 px-6 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold text-base shadow-md hover:shadow-lg transition-all duration-200">
+            <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" />
+            </svg>
+            <span>Gutschein jetzt als PDF herunterladen</span>
+          </a>
+          <p class="text-xs text-center text-slate-500">
+            Tipp: Drucke das PDF auf DIN A4 (am besten farbig auf etwas festerem Papier) aus oder leite es digital weiter.
+          </p>
+        </div>
+
+        <div class="pt-4 border-t border-slate-100 flex flex-col sm:flex-row gap-3 justify-center text-center">
+          <a href="index.html" class="inline-flex items-center justify-center px-5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold text-sm transition-colors">
+            Zurück zur Startseite
+          </a>
+          <a href="https://wa.me/4915565956297?text=Hallo%2C%20ich%20habe%20eine%20Frage%20zu%20meinem%20Hall%20Escape%20Gutschein."
+             target="_blank" rel="noopener noreferrer"
+             class="inline-flex items-center justify-center px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm transition-colors">
+            Frage per WhatsApp stellen
+          </a>
+        </div>
+      </div>
+
+      <!-- Zahlung noch in Bearbeitung -->
+      <div id="statePending" class="hidden text-center space-y-5 py-4">
+        <div class="w-16 h-16 bg-amber-100 text-amber-600 rounded-full flex items-center justify-center mx-auto">
+          <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z" />
+          </svg>
+        </div>
+        <h1 class="text-2xl font-bold text-slate-900">Zahlung wird noch bestätigt</h1>
+        <p id="pendingMessage" class="text-sm text-slate-600 leading-relaxed max-w-md mx-auto">
+          Sobald deine Zahlung vollständig bestätigt ist, senden wir dir deinen personalisierten Gutschein automatisch per E-Mail zu.
+        </p>
+        <div class="pt-2">
+          <button id="retryCheckBtn" type="button" class="px-6 py-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold text-sm transition-colors">
+            Status erneut prüfen
+          </button>
+        </div>
+      </div>
+
+      <!-- Fehlerzustand -->
+      <div id="stateError" class="hidden text-center space-y-5 py-4">
+        <div class="w-16 h-16 bg-rose-100 text-rose-600 rounded-full flex items-center justify-center mx-auto">
+          <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z" />
+          </svg>
+        </div>
+        <h1 class="text-2xl font-bold text-slate-900">Gutschein konnte nicht abgerufen werden</h1>
+        <p id="errorMessage" class="text-sm text-slate-600 leading-relaxed max-w-md mx-auto">
+          Es wurde keine gültige Bestell-Sitzung gefunden. Falls du bereits bezahlt hast, prüfe bitte dein E-Mail-Postfach oder melde dich kurz bei uns.
+        </p>
+        <div class="pt-2 flex flex-col sm:flex-row gap-3 justify-center">
+          <a href="index.html#gutschein" class="px-6 py-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold text-sm transition-colors">
+            Zum Gutschein-Bereich
+          </a>
+          <a href="mailto:info@hall-escape.de" class="px-6 py-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold text-sm transition-colors">
+            info@hall-escape.de
+          </a>
+        </div>
+      </div>
+
+    </div>
+  </main>
+
+  <footer class="text-center py-8 text-xs text-slate-500 space-x-3">
+    <span>&copy; Hall Escape · Schwäbisch Hall</span>
+    <span>·</span>
+    <a href="impressum.html" class="hover:underline">Impressum</a>
+    <span>·</span>
+    <a href="datenschutz.html" class="hover:underline">Datenschutz</a>
+    <span>·</span>
+    <a href="agb.html" class="hover:underline">AGB &amp; Widerruf</a>
+  </footer>
+
+  <script>
+    (function () {
+      const params = new URLSearchParams(window.location.search);
+      const sessionId = (params.get('session_id') || '').trim();
+
+      const stateLoading = document.getElementById('stateLoading');
+      const stateSuccess = document.getElementById('stateSuccess');
+      const statePending = document.getElementById('statePending');
+      const stateError = document.getElementById('stateError');
+
+      function showOnly(el) {
+        [stateLoading, stateSuccess, statePending, stateError].forEach((node) => {
+          node.classList.add('hidden');
+        });
+        el.classList.remove('hidden');
+      }
+
+      async function checkVoucher() {
+        if (!sessionId || !sessionId.startsWith('cs_')) {
+          showOnly(stateError);
+          return;
+        }
+
+        showOnly(stateLoading);
+
+        try {
+          const res = await fetch(
+            '/.netlify/functions/download-voucher?session_id=' + encodeURIComponent(sessionId) + '&format=json',
+            { headers: { Accept: 'application/json' } }
+          );
+          const data = await res.json();
+
+          if (!res.ok) {
+            document.getElementById('errorMessage').textContent =
+              data.error || 'Der Gutschein konnte nicht geladen werden.';
+            showOnly(stateError);
+            return;
+          }
+
+          if (!data.paid) {
+            document.getElementById('pendingMessage').textContent =
+              data.message || 'Deine Zahlung wird aktuell noch bestätigt.';
+            showOnly(statePending);
+            return;
+          }
+
+          document.getElementById('voucherCodeDisplay').textContent = data.voucherCode;
+          document.getElementById('voucherDateDisplay').textContent =
+            data.issuedDate + (data.expiryDate ? ' (gültig bis ' + data.expiryDate + ')' : '');
+
+          if (data.customerEmail) {
+            document.getElementById('buyerEmailText').textContent = ' an ' + data.customerEmail;
+          }
+
+          if (data.recipientName) {
+            document.getElementById('recipientDisplay').textContent = data.recipientName;
+            document.getElementById('recipientRow').classList.remove('hidden');
+          }
+
+          if (data.senderName) {
+            document.getElementById('senderDisplay').textContent = data.senderName;
+            document.getElementById('senderRow').classList.remove('hidden');
+          }
+
+          const pdfUrl =
+            '/.netlify/functions/download-voucher?session_id=' + encodeURIComponent(sessionId);
+          document.getElementById('downloadPdfBtn').setAttribute('href', pdfUrl);
+
+          showOnly(stateSuccess);
+        } catch (err) {
+          document.getElementById('errorMessage').textContent =
+            'Verbindungsfehler beim Abrufen deines Gutscheins. Bitte versuche es erneut oder prüfe dein E-Mail-Postfach.';
+          showOnly(stateError);
+        }
+      }
+
+      const retryBtn = document.getElementById('retryCheckBtn');
+      if (retryBtn) {
+        retryBtn.addEventListener('click', checkVoucher);
+      }
+
+      checkVoucher();
+    })();
+  </script>
+</body>
+</html>

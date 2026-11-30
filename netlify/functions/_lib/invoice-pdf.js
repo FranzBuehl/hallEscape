@@ -1,0 +1,291 @@
+const { PDFDocument, rgb } = require('pdf-lib');
+const fontkit = require('@pdf-lib/fontkit');
+const { loadAssets } = require('./voucher-pdf');
+const { sanitizeTextField, formatGermanDate, formatEuroCents } = require('./voucher-code');
+
+const A4_WIDTH = 595.28;
+const A4_HEIGHT = 841.89;
+
+const COLOR_DARK = rgb(0.059, 0.090, 0.165); // slate-900
+const COLOR_MUTED = rgb(0.392, 0.455, 0.545); // slate-500
+const COLOR_AMBER = rgb(0.847, 0.537, 0.086); // amber-600
+const COLOR_BORDER = rgb(0.886, 0.910, 0.941); // slate-200
+const COLOR_BG_BOX = rgb(0.973, 0.980, 0.988); // slate-50
+
+/**
+ * Erstellt einen einseitigen DIN-A4-Kaufbeleg / Rechnung als PDF.
+ * Unterstützt sowohl Kleinunternehmerregelung (§ 19 UStG, Standard)
+ * als auch Regelbesteuerung (19 % MwSt. via TAX_MODE=ust_19).
+ */
+async function generateInvoicePdf({
+  receiptNumber,
+  voucherCode,
+  issuedDate = new Date(),
+  expiryDate = '',
+  buyerName = '',
+  buyerEmail = '',
+  buyerAddressLines = [],
+  amountCents = 6000,
+  paymentMethodLabel = 'Online-Zahlung',
+}) {
+  const { regularFontBytes, boldFontBytes } = loadAssets();
+
+  const doc = await PDFDocument.create();
+  doc.registerFontkit(fontkit);
+  doc.setTitle(`Kaufbeleg ${receiptNumber} – Hall Escape`);
+  doc.setAuthor('Hall Escape – Franz Bühler');
+
+  const page = doc.addPage([A4_WIDTH, A4_HEIGHT]);
+  const fontRegular = await doc.embedFont(regularFontBytes, { subset: true });
+  const fontBold = await doc.embedFont(boldFontBytes, { subset: true });
+
+  const dateStr =
+    typeof issuedDate === 'string' && /^\d{2}\.\d{2}\.\d{4}$/.test(issuedDate)
+      ? issuedDate
+      : formatGermanDate(issuedDate);
+
+  const taxMode = (process.env.TAX_MODE || 'kleinunternehmer').toLowerCase();
+  const taxNumber = (process.env.TAX_NUMBER || '').trim();
+
+  const marginX = 55;
+  const contentWidth = A4_WIDTH - marginX * 2;
+  let y = A4_HEIGHT - 60;
+
+  // Kopfbereich: Marke links, Anbieter rechts
+  page.drawText('HALL ESCAPE', {
+    x: marginX,
+    y,
+    size: 20,
+    font: fontBold,
+    color: COLOR_DARK,
+  });
+  page.drawText('Das Stadträtsel-Abenteuer in Schwäbisch Hall', {
+    x: marginX,
+    y: y - 16,
+    size: 9.5,
+    font: fontRegular,
+    color: COLOR_AMBER,
+  });
+
+  // Goldene Akzentlinie oben
+  page.drawRectangle({
+    x: marginX,
+    y: y - 30,
+    width: contentWidth,
+    height: 2,
+    color: COLOR_AMBER,
+  });
+
+  y -= 62;
+
+  // Absenderzeile klein über Empfängerblock
+  page.drawText('Franz Bühler · Hall Escape · Friedrichstraße 19 · 74523 Schwäbisch Hall', {
+    x: marginX,
+    y,
+    size: 7.5,
+    font: fontRegular,
+    color: COLOR_MUTED,
+  });
+
+  // Rechte Spalte: Belegdaten
+  const metaX = 355;
+  page.drawText('Beleg- / Rechnungs-Nr.:', { x: metaX, y, size: 9, font: fontRegular, color: COLOR_MUTED });
+  page.drawText(sanitizeTextField(receiptNumber, 32), { x: metaX, y: y - 13, size: 10, font: fontBold, color: COLOR_DARK });
+
+  page.drawText('Ausstellungsdatum:', { x: metaX, y: y - 34, size: 9, font: fontRegular, color: COLOR_MUTED });
+  page.drawText(dateStr, { x: metaX, y: y - 47, size: 10, font: fontRegular, color: COLOR_DARK });
+
+  page.drawText('Zahlungsstatus:', { x: metaX, y: y - 68, size: 9, font: fontRegular, color: COLOR_MUTED });
+  page.drawText(`Bezahlt am ${dateStr}`, { x: metaX, y: y - 81, size: 10, font: fontBold, color: COLOR_DARK });
+
+  // Linke Spalte: Käuferangaben
+  let addrY = y - 18;
+  page.drawText('Käufer / Rechnungsempfänger:', {
+    x: marginX,
+    y: addrY,
+    size: 8.5,
+    font: fontBold,
+    color: COLOR_MUTED,
+  });
+  addrY -= 15;
+
+  const cleanBuyerName = sanitizeTextField(buyerName, 60) || 'Privatkunde';
+  page.drawText(cleanBuyerName, { x: marginX, y: addrY, size: 10.5, font: fontBold, color: COLOR_DARK });
+  addrY -= 14;
+
+  for (const line of buyerAddressLines.slice(0, 4)) {
+    const cleanLine = sanitizeTextField(line, 65);
+    if (cleanLine) {
+      page.drawText(cleanLine, { x: marginX, y: addrY, size: 9.5, font: fontRegular, color: COLOR_DARK });
+      addrY -= 13;
+    }
+  }
+
+  if (buyerEmail) {
+    page.drawText(sanitizeTextField(buyerEmail, 65), {
+      x: marginX,
+      y: addrY,
+      size: 9,
+      font: fontRegular,
+      color: COLOR_MUTED,
+    });
+  }
+
+  y -= 130;
+
+  // Überschrift
+  page.drawText('Rechnung / Kaufbeleg', {
+    x: marginX,
+    y,
+    size: 16,
+    font: fontBold,
+    color: COLOR_DARK,
+  });
+
+  y -= 28;
+
+  // Tabellenkopf
+  page.drawRectangle({
+    x: marginX,
+    y: y - 6,
+    width: contentWidth,
+    height: 24,
+    color: COLOR_BG_BOX,
+  });
+
+  page.drawText('Pos.', { x: marginX + 10, y: y + 2, size: 9, font: fontBold, color: COLOR_DARK });
+  page.drawText('Beschreibung', { x: marginX + 48, y: y + 2, size: 9, font: fontBold, color: COLOR_DARK });
+  page.drawText('Menge', { x: marginX + 340, y: y + 2, size: 9, font: fontBold, color: COLOR_DARK });
+  page.drawText('Betrag', { x: marginX + 415, y: y + 2, size: 9, font: fontBold, color: COLOR_DARK });
+
+  y -= 28;
+
+  // Position 1
+  const grossFormatted = formatEuroCents(amountCents);
+  page.drawText('1', { x: marginX + 10, y, size: 9.5, font: fontRegular, color: COLOR_DARK });
+  page.drawText('Gutschein: Hall Escape – Stadträtsel-Tour', {
+    x: marginX + 48,
+    y,
+    size: 9.5,
+    font: fontBold,
+    color: COLOR_DARK,
+  });
+  page.drawText('1 Stk.', { x: marginX + 340, y, size: 9.5, font: fontRegular, color: COLOR_DARK });
+  page.drawText(grossFormatted, { x: marginX + 415, y, size: 9.5, font: fontBold, color: COLOR_DARK });
+
+  y -= 15;
+  page.drawText(`Gutscheinnummer: ${sanitizeTextField(voucherCode, 24)} (für 1 Team / 2–5 Personen)`, {
+    x: marginX + 48,
+    y,
+    size: 8.5,
+    font: fontRegular,
+    color: COLOR_MUTED,
+  });
+
+  if (expiryDate) {
+    y -= 13;
+    page.drawText(`Gültig bis: ${sanitizeTextField(expiryDate, 20)} · Digitale Zustellung per PDF / E-Mail`, {
+      x: marginX + 48,
+      y,
+      size: 8.5,
+      font: fontRegular,
+      color: COLOR_MUTED,
+    });
+  }
+
+  y -= 16;
+  page.drawRectangle({
+    x: marginX,
+    y,
+    width: contentWidth,
+    height: 1,
+    color: COLOR_BORDER,
+  });
+
+  y -= 22;
+
+  // Summenblock
+  if (taxMode === 'ust_19') {
+    const netCents = Math.round(amountCents / 1.19);
+    const vatCents = amountCents - netCents;
+
+    page.drawText('Nettobetrag:', { x: marginX + 290, y, size: 9.5, font: fontRegular, color: COLOR_MUTED });
+    page.drawText(formatEuroCents(netCents), { x: marginX + 415, y, size: 9.5, font: fontRegular, color: COLOR_DARK });
+    y -= 16;
+
+    page.drawText('zzgl. 19 % Umsatzsteuer:', { x: marginX + 290, y, size: 9.5, font: fontRegular, color: COLOR_MUTED });
+    page.drawText(formatEuroCents(vatCents), { x: marginX + 415, y, size: 9.5, font: fontRegular, color: COLOR_DARK });
+    y -= 20;
+
+    page.drawText('Gesamtbetrag (Brutto):', { x: marginX + 290, y, size: 11, font: fontBold, color: COLOR_DARK });
+    page.drawText(grossFormatted, { x: marginX + 415, y, size: 11, font: fontBold, color: COLOR_DARK });
+  } else {
+    page.drawText('Gesamtbetrag:', { x: marginX + 290, y, size: 11, font: fontBold, color: COLOR_DARK });
+    page.drawText(grossFormatted, { x: marginX + 415, y, size: 11, font: fontBold, color: COLOR_DARK });
+    y -= 22;
+
+    page.drawText('Gemäß § 19 UStG wird keine Umsatzsteuer berechnet (Kleinunternehmerregelung).', {
+      x: marginX,
+      y,
+      size: 9,
+      font: fontRegular,
+      color: COLOR_MUTED,
+    });
+  }
+
+  y -= 32;
+
+  // Zahlungshinweis
+  page.drawRectangle({
+    x: marginX,
+    y: y - 34,
+    width: contentWidth,
+    height: 48,
+    color: COLOR_BG_BOX,
+  });
+
+  const paidNote = `Der Gesamtbetrag von ${grossFormatted} wurde vollständig per ${paymentMethodLabel} bezahlt.`;
+  let paidNoteSize = 8.5;
+  while (paidNoteSize > 7 && fontBold.widthOfTextAtSize(paidNote, paidNoteSize) > contentWidth - 28) {
+    paidNoteSize -= 0.25;
+  }
+  page.drawText(paidNote, {
+    x: marginX + 14,
+    y: y - 6,
+    size: paidNoteSize,
+    font: fontBold,
+    color: COLOR_DARK,
+  });
+  page.drawText('Vielen Dank für deinen Kauf und viel Freude beim Verschenken & Rätseln in Schwäbisch Hall!', {
+    x: marginX + 14,
+    y: y - 22,
+    size: 8.5,
+    font: fontRegular,
+    color: COLOR_MUTED,
+  });
+
+  // Fußzeile unten
+  const footerY = 62;
+  page.drawRectangle({
+    x: marginX,
+    y: footerY + 22,
+    width: contentWidth,
+    height: 1,
+    color: COLOR_BORDER,
+  });
+
+  const footerLine1 = 'Hall Escape · Inhaber: Franz Bühler · Friedrichstraße 19 · 74523 Schwäbisch Hall';
+  const footerLine2 = `E-Mail: info@hall-escape.de · Tel. / WhatsApp: +49 15565 956297 · Web: https://hall-escape.de${
+    taxNumber ? ` · St.-Nr./USt-IdNr.: ${taxNumber}` : ''
+  }`;
+
+  page.drawText(footerLine1, { x: marginX, y: footerY + 6, size: 8, font: fontRegular, color: COLOR_MUTED });
+  page.drawText(footerLine2, { x: marginX, y: footerY - 7, size: 8, font: fontRegular, color: COLOR_MUTED });
+
+  const pdfUint8 = await doc.save();
+  return Buffer.from(pdfUint8);
+}
+
+module.exports = {
+  generateInvoicePdf,
+};

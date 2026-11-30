@@ -1,18 +1,31 @@
 # Hall Escape – Das Stadträtsel-Abenteuer
 
-Offizielle Website für **Hall Escape** in Schwäbisch Hall.
+Offizielle Website für **Hall Escape** in Schwäbisch Hall (`https://hall-escape.de`).
 
 - **Website:** Stadträtsel & Outdoor Escape Game
 - **Treffpunkt:** Friedrichstraße 19, 74523 Schwäbisch Hall
-- **Hosting:** Netlify (mit Netlify Forms & WhatsApp Support)
+- **Hosting & Serverless:** Netlify (statisches Frontend + Netlify Forms + Netlify Functions)
+- **Gutschein-Shop:** Stripe Checkout, automatische DIN-A4-PDF-Generierung (`pdf-lib`), Google Sheets Gutschein-Datenbank & SMTP-Versand (`nodemailer`)
 
-## Lokale Vorschau
-Einfach `index.html` in einem beliebigen Browser öffnen oder einen lokalen Webserver starten:
+## Entwicklung & Befehle
+
 ```bash
-npx serve .
+# Abhängigkeiten installieren
+npm install
+
+# Tailwind CSS kompilieren
+npm run build
+
+# Automatisierte PDF- & Backend-Tests ausführen
+npm test
 ```
 
-## Deployment auf Netlify
-1. Dieses Repository in Netlify verknüpfen („Import from Git“).
-2. Build-Kommando leer lassen (statisches HTML).
-3. Publish-Verzeichnis: `.` (bzw. leer lassen).
+## Umgebungsvariablen für den Gutschein-Shop
+
+Alle benötigten Umgebungsvariablen sind in `.env.example` dokumentiert und werden im Netlify-Dashboard unter **Site configuration → Environment variables** hinterlegt:
+
+- **Stripe:** `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`
+- **Google Sheets:** `GOOGLE_SHEETS_ID`, `GOOGLE_SHEETS_TAB`, `GOOGLE_SERVICE_ACCOUNT_EMAIL`, `GOOGLE_PRIVATE_KEY`
+- **SMTP (`info@hall-escape.de`):** `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM`, `MAIL_NOTIFY_TO`
+- **Mobiler Gutschein-Scanner (`/check.html`):** `ADMIN_SECRET` (selbst gewählter Zugangscode für Kamera-Scan & Status-Update)
+- **Optional:** `VOUCHER_PRICE_CENTS` (`6000`), `TAX_MODE` (`kleinunternehmer` oder `ust_19`), `TAX_NUMBER`

@@ -1,0 +1,633 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Gutschein-Check | Hall Escape</title>
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="HE Check">
+  <link rel="apple-touch-icon" href="assets/images/logo.jpg">
+  <link rel="icon" type="image/jpeg" href="assets/images/logo.jpg">
+  <link rel="stylesheet" href="assets/css/styles.css">
+</head>
+<body class="bg-slate-900 text-slate-100 font-sans antialiased min-h-screen flex flex-col">
+
+  <!-- Kompakte App-Kopfzeile -->
+  <header class="bg-slate-950/90 border-b border-slate-800 px-4 py-3.5 sticky top-0 z-30 backdrop-blur">
+    <div class="max-w-lg mx-auto flex items-center justify-between">
+      <div class="flex items-center gap-2.5">
+        <img src="assets/images/logo.jpg" alt="Hall Escape" width="36" height="36" class="w-9 h-9 rounded-full border border-amber-500 object-cover">
+        <div>
+          <span class="block text-sm font-bold text-white leading-tight">Hall Escape</span>
+          <span class="block text-[11px] text-amber-400 font-semibold uppercase tracking-wider">Gutschein-Scanner</span>
+        </div>
+      </div>
+      <button id="logoutBtn" type="button" class="hidden text-xs font-semibold text-slate-400 hover:text-white px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-700">
+        Sperren
+      </button>
+    </div>
+  </header>
+
+  <main class="flex-1 max-w-lg w-full mx-auto px-4 py-6 space-y-5">
+
+    <!-- 1. LOGIN-ANSICHT (Admin-PIN / Passwort) -->
+    <section id="authCard" class="bg-slate-800 rounded-3xl p-6 sm:p-8 border border-slate-700 shadow-xl space-y-5">
+      <div class="text-center space-y-2">
+        <div class="w-12 h-12 rounded-2xl bg-amber-500/20 text-amber-400 flex items-center justify-center mx-auto">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" />
+          </svg>
+        </div>
+        <h1 class="text-xl font-bold text-white">Admin-Zugang</h1>
+        <p class="text-xs text-slate-400 leading-relaxed">
+          Gib einmalig deinen Admin-Code (<code class="text-amber-300">ADMIN_SECRET</code>) ein. Dein Handy merkt ihn sich für künftige Übergaben.
+        </p>
+      </div>
+
+      <form id="authForm" class="space-y-4">
+        <div>
+          <label for="adminSecretInput" class="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-1.5">Zugangscode</label>
+          <input type="password" id="adminSecretInput" required autocomplete="current-password" placeholder="Dein Admin-Passwort / PIN"
+                 class="w-full px-4 py-3.5 rounded-xl bg-slate-900 border border-slate-600 text-white focus:outline-none focus:ring-2 focus:ring-amber-500 text-base">
+        </div>
+        <div id="authError" class="hidden rounded-xl bg-rose-950/80 border border-rose-700 px-3.5 py-2.5 text-xs text-rose-200"></div>
+        <button type="submit" id="authSubmitBtn"
+                class="w-full py-3.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-base shadow transition-colors">
+          Anmelden &amp; Scanner öffnen
+        </button>
+      </form>
+    </section>
+
+    <!-- 2. HAUPT-SCANNER-ANSICHT -->
+    <div id="scannerApp" class="hidden space-y-5">
+
+      <!-- Kamera-Scanner-Karte -->
+      <section class="bg-slate-800 rounded-3xl p-5 border border-slate-700 shadow-xl space-y-4">
+
+        <!-- Kamera-Vorschau (nur aktiv während Scan) -->
+        <div id="cameraContainer" class="hidden relative rounded-2xl overflow-hidden bg-black aspect-[4/3] border border-slate-600">
+          <video id="cameraVideo" playsinline muted autoplay class="w-full h-full object-cover"></video>
+          <!-- Zielrahmen -->
+          <div class="absolute inset-0 flex items-center justify-center pointer-events-none">
+            <div class="w-48 h-48 rounded-2xl border-2 border-amber-400 shadow-[0_0_0_9999px_rgba(0,0,0,0.45)]"></div>
+          </div>
+          <div class="absolute bottom-2.5 inset-x-0 text-center pointer-events-none">
+            <span class="inline-block bg-slate-950/80 text-amber-300 text-xs font-semibold px-3 py-1 rounded-full">
+              QR-Code unten rechts auf dem Gutschein anvisieren …
+            </span>
+          </div>
+        </div>
+        <canvas id="scanCanvas" class="hidden"></canvas>
+
+        <!-- Kamera Start/Stop Button -->
+        <div class="flex gap-3">
+          <button id="startScanBtn" type="button"
+                  class="flex-1 py-4 px-5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-base shadow-md flex items-center justify-center gap-2.5 transition-colors">
+            <svg class="w-6 h-6 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 4.875c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5A1.125 1.125 0 013.75 9.375v-4.5zM3.75 14.625c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5a1.125 1.125 0 01-1.125-1.125v-4.5zM13.5 4.875c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5A1.125 1.125 0 0113.5 9.375v-4.5z" />
+              <path stroke-linecap="round" stroke-linejoin="round" d="M6.75 6.75h.75v.75h-.75v-.75zM6.75 16.5h.75v.75h-.75v-.75zM16.5 6.75h.75v.75h-.75v-.75zM13.5 13.5h.75v.75h-.75v-.75zM13.5 19.5h.75v.75h-.75v-.75zM19.5 13.5h.75v.75h-.75v-.75zM19.5 19.5h.75v.75h-.75v-.75zM16.5 16.5h.75v.75h-.75v-.75z" />
+            </svg>
+            <span>QR-Code mit Kamera scannen</span>
+          </button>
+
+          <button id="stopScanBtn" type="button"
+                  class="hidden flex-1 py-3.5 px-5 rounded-2xl bg-slate-700 hover:bg-slate-600 text-white font-bold text-sm transition-colors">
+            Kamera beenden
+          </button>
+        </div>
+
+        <div id="cameraError" class="hidden rounded-xl bg-rose-950/80 border border-rose-700 px-3.5 py-2.5 text-xs text-rose-200"></div>
+
+        <!-- Manuelle Eingabe (für WhatsApp-Codes) -->
+        <form id="manualSearchForm" class="pt-3 border-t border-slate-700/80 flex gap-2">
+          <input type="text" id="codeInput" placeholder="Oder Code eingeben: HE-7K4M-9P2X" maxlength="80"
+                 class="flex-1 px-3.5 py-3 rounded-xl bg-slate-900 border border-slate-600 text-white font-mono uppercase placeholder:font-sans placeholder:normal-case text-sm focus:outline-none focus:ring-2 focus:ring-amber-500">
+          <button type="submit" id="searchBtn"
+                  class="px-5 py-3 rounded-xl bg-slate-700 hover:bg-slate-600 text-white font-bold text-sm shrink-0 transition-colors">
+            Prüfen
+          </button>
+        </form>
+      </section>
+
+      <!-- Ladeanzeige -->
+      <div id="loadingBox" class="hidden bg-slate-800 rounded-3xl p-6 border border-slate-700 text-center space-y-3">
+        <div class="w-10 h-10 rounded-full border-4 border-slate-600 border-t-amber-400 animate-spin mx-auto"></div>
+        <p class="text-sm font-semibold text-slate-300">Prüfe Gutschein in Google Tabelle …</p>
+      </div>
+
+      <!-- ERGEBNIS-AMPEL-KARTE -->
+      <section id="resultCard" class="hidden rounded-3xl p-6 border-2 shadow-2xl space-y-5">
+        <!-- Ampel-Kopfbereich -->
+        <div class="flex items-center gap-3.5">
+          <div id="statusIconBox" class="w-14 h-14 rounded-2xl flex items-center justify-center shrink-0 text-2xl font-bold"></div>
+          <div>
+            <div id="statusHeadline" class="text-xl font-extrabold tracking-tight"></div>
+            <div id="statusSubline" class="text-xs opacity-90 mt-0.5"></div>
+          </div>
+        </div>
+
+        <!-- Gutschein-Details -->
+        <div id="voucherDetailsGrid" class="hidden bg-slate-950/40 rounded-2xl p-4 space-y-2.5 text-sm border border-white/10">
+          <div class="flex justify-between items-baseline gap-2">
+            <span class="text-xs text-slate-300">Gutschein-Nr.</span>
+            <span id="resCode" class="font-mono font-bold text-base text-white"></span>
+          </div>
+          <div class="flex justify-between gap-2">
+            <span class="text-xs text-slate-300">Status</span>
+            <span id="resStatus" class="font-bold text-white"></span>
+          </div>
+          <div class="flex justify-between gap-2">
+            <span class="text-xs text-slate-300">Ausgestellt / Gültig bis</span>
+            <span id="resDates" class="text-right text-white"></span>
+          </div>
+          <div id="resRecipientRow" class="hidden flex justify-between gap-2">
+            <span class="text-xs text-slate-300">Für</span>
+            <span id="resRecipient" class="text-right text-white font-medium"></span>
+          </div>
+          <div id="resSenderRow" class="hidden flex justify-between gap-2">
+            <span class="text-xs text-slate-300">Von</span>
+            <span id="resSender" class="text-right text-white"></span>
+          </div>
+          <div class="flex justify-between gap-2">
+            <span class="text-xs text-slate-300">Käufer</span>
+            <span id="resBuyer" class="text-right text-white text-xs"></span>
+          </div>
+          <div class="flex justify-between gap-2">
+            <span class="text-xs text-slate-300">Betrag / Beleg</span>
+            <span id="resReceipt" class="text-right text-white text-xs"></span>
+          </div>
+          <div id="resNoteRow" class="hidden pt-2 border-t border-white/10">
+            <span class="block text-[11px] uppercase tracking-wider text-amber-300 font-bold mb-0.5">Historie / Notiz</span>
+            <span id="resNote" class="block text-xs text-white leading-relaxed"></span>
+          </div>
+        </div>
+
+        <!-- Einlöse-Aktion (nur wenn GÜLTIG & OFFEN) -->
+        <div id="redeemActionArea" class="hidden space-y-3 pt-1">
+          <div>
+            <label for="redeemNoteInput" class="block text-xs font-bold text-emerald-100 mb-1">
+              Optionale Notiz (z. B. Spieltermin / Team)
+            </label>
+            <input type="text" id="redeemNoteInput" maxlength="100" placeholder="z. B. Tour Sa 14:00 Uhr"
+                   class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950/60 border border-emerald-400/40 text-white placeholder:text-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-white">
+          </div>
+          <button id="redeemNowBtn" type="button"
+                  class="w-full py-4 px-6 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-base shadow-lg transition-colors">
+            ✓ Jetzt als eingelöst markieren
+          </button>
+        </div>
+
+        <!-- Rückgängig-Option (nur falls bereits eingelöst & man sich verklickt hat) -->
+        <div id="reopenActionArea" class="hidden pt-1 text-center">
+          <button id="reopenBtn" type="button"
+                  class="text-xs font-semibold text-amber-200 hover:text-white underline">
+            Versehentlich eingelöst? Status zurück auf „Offen" setzen
+          </button>
+        </div>
+
+        <div id="actionFeedback" class="hidden rounded-xl bg-slate-950/60 px-3.5 py-2.5 text-xs font-semibold text-center"></div>
+      </section>
+
+    </div>
+
+  </main>
+
+  <script src="assets/js/jsQR.js"></script>
+  <script>
+    (function () {
+      const STORAGE_KEY = 'hall_escape_admin_secret';
+
+      const authCard = document.getElementById('authCard');
+      const authForm = document.getElementById('authForm');
+      const adminSecretInput = document.getElementById('adminSecretInput');
+      const authError = document.getElementById('authError');
+      const authSubmitBtn = document.getElementById('authSubmitBtn');
+      const logoutBtn = document.getElementById('logoutBtn');
+      const scannerApp = document.getElementById('scannerApp');
+
+      const startScanBtn = document.getElementById('startScanBtn');
+      const stopScanBtn = document.getElementById('stopScanBtn');
+      const cameraContainer = document.getElementById('cameraContainer');
+      const cameraVideo = document.getElementById('cameraVideo');
+      const scanCanvas = document.getElementById('scanCanvas');
+      const cameraError = document.getElementById('cameraError');
+
+      const manualSearchForm = document.getElementById('manualSearchForm');
+      const codeInput = document.getElementById('codeInput');
+      const loadingBox = document.getElementById('loadingBox');
+
+      const resultCard = document.getElementById('resultCard');
+      const statusIconBox = document.getElementById('statusIconBox');
+      const statusHeadline = document.getElementById('statusHeadline');
+      const statusSubline = document.getElementById('statusSubline');
+      const voucherDetailsGrid = document.getElementById('voucherDetailsGrid');
+      const redeemActionArea = document.getElementById('redeemActionArea');
+      const redeemNoteInput = document.getElementById('redeemNoteInput');
+      const redeemNowBtn = document.getElementById('redeemNowBtn');
+      const reopenActionArea = document.getElementById('reopenActionArea');
+      const reopenBtn = document.getElementById('reopenBtn');
+      const actionFeedback = document.getElementById('actionFeedback');
+
+      let mediaStream = null;
+      let scanTimer = null;
+      let currentVoucherCode = '';
+
+      function getSecret() {
+        return localStorage.getItem(STORAGE_KEY) || '';
+      }
+
+      function showLoggedInState() {
+        authCard.classList.add('hidden');
+        scannerApp.classList.remove('hidden');
+        logoutBtn.classList.remove('hidden');
+
+        // Falls URL bereits ?code=HE-... enthält, direkt prüfen
+        const urlCode = new URLSearchParams(window.location.search).get('code');
+        if (urlCode) {
+          codeInput.value = extractDisplayCode(urlCode);
+          lookupVoucher(urlCode);
+        }
+      }
+
+      function showLoggedOutState(message) {
+        stopCamera();
+        localStorage.removeItem(STORAGE_KEY);
+        scannerApp.classList.add('hidden');
+        logoutBtn.classList.add('hidden');
+        authCard.classList.remove('hidden');
+        if (message) {
+          authError.textContent = message;
+          authError.classList.remove('hidden');
+        } else {
+          authError.classList.add('hidden');
+        }
+      }
+
+      function extractDisplayCode(raw) {
+        const str = String(raw || '').trim();
+        const match = str.toUpperCase().match(/HE-[A-Z0-9]{4}-[A-Z0-9]{4}/);
+        return match ? match[0] : str.toUpperCase();
+      }
+
+      // Login prüfen
+      authForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const candidate = adminSecretInput.value.trim();
+        if (!candidate) return;
+
+        authError.classList.add('hidden');
+        authSubmitBtn.disabled = true;
+        authSubmitBtn.textContent = 'Prüfe Zugang …';
+
+        try {
+          const res = await fetch('/.netlify/functions/admin-voucher?code=__ping__', {
+            headers: { 'x-admin-secret': candidate },
+          });
+          const data = await res.json();
+
+          if (!res.ok) {
+            throw new Error(data.error || 'Anmeldung fehlgeschlagen.');
+          }
+
+          localStorage.setItem(STORAGE_KEY, candidate);
+          adminSecretInput.value = '';
+          showLoggedInState();
+        } catch (err) {
+          authError.textContent = err.message || 'Verbindungsfehler.';
+          authError.classList.remove('hidden');
+        } finally {
+          authSubmitBtn.disabled = false;
+          authSubmitBtn.textContent = 'Anmelden & Scanner öffnen';
+        }
+      });
+
+      logoutBtn.addEventListener('click', () => {
+        resultCard.classList.add('hidden');
+        showLoggedOutState('');
+      });
+
+      // Kamera-Scanner Logik (BarcodeDetector + jsQR Fallback für iOS & Android)
+      async function startCamera() {
+        cameraError.classList.add('hidden');
+        resultCard.classList.add('hidden');
+
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          cameraError.textContent = 'Dein Browser unterstützt keinen Kamera-Zugriff. Bitte nutze Safari (iOS) oder Chrome (Android) über HTTPS.';
+          cameraError.classList.remove('hidden');
+          return;
+        }
+
+        try {
+          mediaStream = await navigator.mediaDevices.getUserMedia({
+            video: {
+              facingMode: { ideal: 'environment' },
+              width: { ideal: 1280 },
+              height: { ideal: 720 },
+            },
+            audio: false,
+          });
+
+          cameraVideo.srcObject = mediaStream;
+          await cameraVideo.play();
+
+          cameraContainer.classList.remove('hidden');
+          startScanBtn.classList.add('hidden');
+          stopScanBtn.classList.remove('hidden');
+
+          let nativeDetector = null;
+          if ('BarcodeDetector' in window) {
+            try {
+              nativeDetector = new window.BarcodeDetector({ formats: ['qr_code'] });
+            } catch (_) {
+              nativeDetector = null;
+            }
+          }
+
+          const ctx = scanCanvas.getContext('2d', { willReadFrequently: true });
+
+          scanTimer = setInterval(async () => {
+            if (!mediaStream || cameraVideo.readyState < cameraVideo.HAVE_ENOUGH_DATA) return;
+
+            // 1. Schneller Hardware-Pfad (falls verfügbar)
+            if (nativeDetector) {
+              try {
+                const codes = await nativeDetector.detect(cameraVideo);
+                if (codes && codes.length > 0 && codes[0].rawValue) {
+                  onQrDetected(codes[0].rawValue);
+                  return;
+                }
+              } catch (_) {}
+            }
+
+            // 2. Universeller Software-Fallback via jsQR (iOS Safari & alle Browser)
+            if (typeof window.jsQR === 'function') {
+              const vw = cameraVideo.videoWidth;
+              const vh = cameraVideo.videoHeight;
+              if (!vw || !vh) return;
+
+              const scale = Math.min(1, 640 / Math.max(vw, vh));
+              const cw = Math.floor(vw * scale);
+              const ch = Math.floor(vh * scale);
+              scanCanvas.width = cw;
+              scanCanvas.height = ch;
+
+              ctx.drawImage(cameraVideo, 0, 0, cw, ch);
+              const imgData = ctx.getImageData(0, 0, cw, ch);
+              const qr = window.jsQR(imgData.data, cw, ch, {
+                inversionAttempts: 'dontInvert',
+              });
+
+              if (qr && qr.data) {
+                onQrDetected(qr.data);
+              }
+            }
+          }, 110);
+        } catch (err) {
+          cameraError.textContent = 'Kamera konnte nicht geöffnet werden. Bitte erlaube den Kamera-Zugriff im Browser oder gib den Code unten manuell ein.';
+          cameraError.classList.remove('hidden');
+          stopCamera();
+        }
+      }
+
+      function stopCamera() {
+        if (scanTimer) {
+          clearInterval(scanTimer);
+          scanTimer = null;
+        }
+        if (mediaStream) {
+          mediaStream.getTracks().forEach((t) => t.stop());
+          mediaStream = null;
+        }
+        cameraVideo.srcObject = null;
+        cameraContainer.classList.add('hidden');
+        stopScanBtn.classList.add('hidden');
+        startScanBtn.classList.remove('hidden');
+      }
+
+      function onQrDetected(rawText) {
+        stopCamera();
+        if (navigator.vibrate) {
+          navigator.vibrate(60);
+        }
+        const extracted = extractDisplayCode(rawText);
+        codeInput.value = extracted;
+        lookupVoucher(extracted);
+      }
+
+      startScanBtn.addEventListener('click', startCamera);
+      stopScanBtn.addEventListener('click', stopCamera);
+
+      manualSearchForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        stopCamera();
+        const val = codeInput.value.trim();
+        if (val) {
+          lookupVoucher(val);
+        }
+      });
+
+      // Ampel-Darstellung rendern
+      function renderResult(data) {
+        actionFeedback.classList.add('hidden');
+        redeemNoteInput.value = '';
+
+        // Nicht gefunden
+        if (!data.found) {
+          currentVoucherCode = '';
+          resultCard.className = 'rounded-3xl p-6 border-2 shadow-2xl space-y-5 bg-rose-950/90 border-rose-500 text-rose-50';
+          statusIconBox.className = 'w-14 h-14 rounded-2xl flex items-center justify-center shrink-0 text-2xl font-bold bg-rose-500 text-white';
+          statusIconBox.textContent = '✕';
+          statusHeadline.textContent = 'NICHT GEFUNDEN';
+          statusSubline.textContent = 'Kein Gutschein mit Nummer „' + (data.searchedCode || '') + '" in Google Sheets vorhanden.';
+          voucherDetailsGrid.classList.add('hidden');
+          redeemActionArea.classList.add('hidden');
+          reopenActionArea.classList.add('hidden');
+          resultCard.classList.remove('hidden');
+          return;
+        }
+
+        const v = data.voucher;
+        currentVoucherCode = v.voucherCode;
+
+        // Details befüllen
+        document.getElementById('resCode').textContent = v.voucherCode;
+        document.getElementById('resStatus').textContent = v.status;
+        document.getElementById('resDates').textContent = v.issuedDate + ' → ' + (v.expiryDate || '—');
+
+        const recRow = document.getElementById('resRecipientRow');
+        if (v.recipientName) {
+          document.getElementById('resRecipient').textContent = v.recipientName;
+          recRow.classList.remove('hidden');
+        } else {
+          recRow.classList.add('hidden');
+        }
+
+        const senRow = document.getElementById('resSenderRow');
+        if (v.senderName) {
+          document.getElementById('resSender').textContent = v.senderName;
+          senRow.classList.remove('hidden');
+        } else {
+          senRow.classList.add('hidden');
+        }
+
+        document.getElementById('resBuyer').textContent =
+          [v.buyerName, v.buyerEmail].filter(Boolean).join(' · ') || '—';
+        document.getElementById('resReceipt').textContent =
+          [v.amount, v.receiptNumber].filter(Boolean).join(' · ') || '—';
+
+        const noteRow = document.getElementById('resNoteRow');
+        if (v.note) {
+          document.getElementById('resNote').textContent = v.note;
+          noteRow.classList.remove('hidden');
+        } else {
+          noteRow.classList.add('hidden');
+        }
+
+        voucherDetailsGrid.classList.remove('hidden');
+
+        // Ampel-Farbe nach Statuskategorie wählen
+        if (v.statusCategory === 'valid') {
+          resultCard.className = 'rounded-3xl p-6 border-2 shadow-2xl space-y-5 bg-emerald-950/90 border-emerald-400 text-emerald-50';
+          statusIconBox.className = 'w-14 h-14 rounded-2xl flex items-center justify-center shrink-0 text-2xl font-bold bg-emerald-400 text-slate-950';
+          statusIconBox.textContent = '✓';
+          statusHeadline.textContent = 'GÜLTIG & OFFEN';
+          statusSubline.textContent = 'Dieser Gutschein ist bezahlt und kann jetzt eingelöst werden.';
+          redeemActionArea.classList.remove('hidden');
+          reopenActionArea.classList.add('hidden');
+        } else if (v.statusCategory === 'redeemed') {
+          resultCard.className = 'rounded-3xl p-6 border-2 shadow-2xl space-y-5 bg-amber-950/90 border-amber-400 text-amber-50';
+          statusIconBox.className = 'w-14 h-14 rounded-2xl flex items-center justify-center shrink-0 text-2xl font-bold bg-amber-400 text-slate-950';
+          statusIconBox.textContent = '!';
+          statusHeadline.textContent = 'BEREITS EINGELÖST';
+          statusSubline.textContent = 'Achtung: Dieser Gutschein wurde schon verwendet.';
+          redeemActionArea.classList.add('hidden');
+          reopenActionArea.classList.remove('hidden');
+        } else if (v.statusCategory === 'refunded') {
+          resultCard.className = 'rounded-3xl p-6 border-2 shadow-2xl space-y-5 bg-rose-950/90 border-rose-500 text-rose-50';
+          statusIconBox.className = 'w-14 h-14 rounded-2xl flex items-center justify-center shrink-0 text-2xl font-bold bg-rose-500 text-white';
+          statusIconBox.textContent = '✕';
+          statusHeadline.textContent = 'STORNIERT / ERSTATTET';
+          statusSubline.textContent = 'Zahlung wurde zurückerstattet – Gutschein ist gesperrt!';
+          redeemActionArea.classList.add('hidden');
+          reopenActionArea.classList.add('hidden');
+        } else {
+          resultCard.className = 'rounded-3xl p-6 border-2 shadow-2xl space-y-5 bg-rose-950/90 border-rose-500 text-rose-50';
+          statusIconBox.className = 'w-14 h-14 rounded-2xl flex items-center justify-center shrink-0 text-2xl font-bold bg-rose-500 text-white';
+          statusIconBox.textContent = '⌛';
+          statusHeadline.textContent = 'ABGELAUFEN';
+          statusSubline.textContent = 'Die Gültigkeitsfrist (' + v.expiryDate + ') ist überschritten.';
+          redeemActionArea.classList.add('hidden');
+          reopenActionArea.classList.add('hidden');
+        }
+
+        resultCard.classList.remove('hidden');
+      }
+
+      async function lookupVoucher(rawCode) {
+        const secret = getSecret();
+        if (!secret) {
+          showLoggedOutState('Bitte zuerst anmelden.');
+          return;
+        }
+
+        resultCard.classList.add('hidden');
+        loadingBox.classList.remove('hidden');
+
+        try {
+          const res = await fetch(
+            '/.netlify/functions/admin-voucher?code=' + encodeURIComponent(rawCode),
+            { headers: { 'x-admin-secret': secret } }
+          );
+          const data = await res.json();
+
+          if (res.status === 401) {
+            loadingBox.classList.add('hidden');
+            showLoggedOutState('Sitzung abgelaufen oder Zugangscode geändert. Bitte neu anmelden.');
+            return;
+          }
+
+          if (!res.ok) {
+            throw new Error(data.error || 'Abfrage fehlgeschlagen.');
+          }
+
+          loadingBox.classList.add('hidden');
+          renderResult(data);
+        } catch (err) {
+          loadingBox.classList.add('hidden');
+          cameraError.textContent = err.message || 'Verbindungsfehler.';
+          cameraError.classList.remove('hidden');
+        }
+      }
+
+      async function updateStatus(action) {
+        if (!currentVoucherCode) return;
+        const secret = getSecret();
+        if (!secret) return;
+
+        redeemNowBtn.disabled = true;
+        reopenBtn.disabled = true;
+        actionFeedback.textContent = 'Aktualisiere Google Tabelle …';
+        actionFeedback.classList.remove('hidden');
+
+        try {
+          const res = await fetch('/.netlify/functions/admin-voucher', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-admin-secret': secret,
+            },
+            body: JSON.stringify({
+              code: currentVoucherCode,
+              action,
+              note: action === 'redeem' ? redeemNoteInput.value.trim() : '',
+            }),
+          });
+          const data = await res.json();
+
+          if (res.status === 401) {
+            showLoggedOutState('Bitte neu anmelden.');
+            return;
+          }
+
+          if (!res.ok || !data.updated) {
+            throw new Error(data.error || 'Update konnte nicht gespeichert werden.');
+          }
+
+          if (navigator.vibrate) {
+            navigator.vibrate([50, 40, 80]);
+          }
+
+          renderResult({ found: true, voucher: data.voucher });
+          actionFeedback.textContent =
+            action === 'redeem'
+              ? '✓ Erfolgreich als „Eingelöst" in Google Sheets gespeichert!'
+              : 'Status wurde wieder auf „Offen" zurückgesetzt.';
+          actionFeedback.classList.remove('hidden');
+        } catch (err) {
+          actionFeedback.textContent = 'Fehler: ' + (err.message || 'Unbekannter Fehler');
+          actionFeedback.classList.remove('hidden');
+        } finally {
+          redeemNowBtn.disabled = false;
+          reopenBtn.disabled = false;
+        }
+      }
+
+      redeemNowBtn.addEventListener('click', () => updateStatus('redeem'));
+
+      reopenBtn.addEventListener('click', () => {
+        if (window.confirm('Gutschein ' + currentVoucherCode + ' wirklich wieder auf „Offen" zurücksetzen?')) {
+          updateStatus('reopen');
+        }
+      });
+
+      // Beim Laden prüfen, ob Secret bereits gespeichert ist
+      if (getSecret()) {
+        showLoggedInState();
+      }
+    })();
+  </script>
+</body>
+</html>
