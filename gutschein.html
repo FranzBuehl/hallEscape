@@ -13,29 +13,70 @@
 <body class="bg-slate-50 text-slate-800 font-sans antialiased selection:bg-amber-200 min-h-screen flex flex-col justify-between">
 
   <!-- HEADER / NAVBAR -->
-  <header class="sticky top-0 z-50 bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-sm">
+  <header class="sticky top-0 z-50 bg-white/95 backdrop-blur-md border-b border-slate-200 transition-all duration-200 shadow-sm">
     <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between">
       <a href="index.html" class="flex items-center gap-3 group">
-        <img src="/.netlify/images?url=/assets/images/logo.webp&w=96&h=96&fit=cover&q=80" alt="Hall Escape Logo" width="48" height="48" decoding="async" class="w-12 h-12 rounded-full object-cover border-2 border-amber-500 shadow-sm group-hover:scale-105 transition-transform duration-200">
+        <img src="/.netlify/images?url=/assets/images/logo.webp&w=96&h=96&fit=cover&q=80" alt="Hall Escape Logo Schwäbisch Hall" width="48" height="48" decoding="async" class="w-12 h-12 rounded-full object-cover border-2 border-amber-500 shadow-sm group-hover:scale-105 transition-transform duration-200">
         <div>
           <span class="block text-xl font-bold tracking-tight text-slate-900 group-hover:text-amber-600 transition-colors">Hall Escape</span>
-          <span class="hidden sm:block text-xs font-medium text-slate-500 uppercase tracking-wider">Gutschein-Shop</span>
+          <span class="hidden md:block text-xs font-medium text-slate-500 uppercase tracking-wider">Das Stadträtsel Abenteuer</span>
         </div>
       </a>
 
+      <!-- Desktop Navigation -->
       <nav class="hidden md:flex items-center gap-6 text-sm font-medium text-slate-700" aria-label="Hauptnavigation">
-        <a href="index.html" class="hover:text-amber-600 transition-colors">← Zur Startseite</a>
         <a href="index.html#tour" class="hover:text-amber-600 transition-colors">Die Tour</a>
+        <a href="index.html#ablauf" class="hover:text-amber-600 transition-colors">Ablauf</a>
+        <a href="index.html#ausruestung" class="hover:text-amber-600 transition-colors">Ausrüstung</a>
+        <a href="index.html#bewertungen" class="hover:text-amber-600 transition-colors">Bewertungen</a>
         <a href="index.html#preise" class="hover:text-amber-600 transition-colors">Preise</a>
+        <a href="gutschein.html" class="hover:text-amber-600 transition-colors font-semibold text-amber-700" aria-current="page">Gutschein</a>
         <a href="index.html#faq" class="hover:text-amber-600 transition-colors">FAQ</a>
       </nav>
 
+      <!-- Action Buttons & Mobile Hamburger -->
       <div class="flex items-center gap-2 sm:gap-3">
-        <a href="index.html" class="md:hidden inline-flex items-center px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs transition-colors">
-          ← Startseite
+        <a href="https://wa.me/4915565956297?text=Hallo%2C%20ich%20interessiere%20mich%20f%C3%BCr%20eine%20R%C3%A4tseltour%20bei%20Hall%20Escape!"
+           target="_blank" rel="noopener noreferrer"
+           aria-label="WhatsApp Chat starten"
+           class="inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold shadow-sm transition-all hover:shadow hover:scale-102">
+          <svg class="w-5 h-5 fill-current shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M.057 24l1.687-6.163c-1.041-1.804-1.588-3.849-1.587-5.946.003-6.556 5.338-11.891 11.893-11.891 3.181.001 6.167 1.24 8.413 3.488 2.245 2.248 3.481 5.236 3.48 8.414-.003 6.557-5.338 11.892-11.893 11.892-1.99-.001-3.951-.5-5.688-1.448l-6.305 1.654zm6.597-3.807c1.676.995 3.276 1.591 5.392 1.592 5.448 0 9.886-4.434 9.889-9.885.002-5.462-4.415-9.89-9.881-9.892-5.452 0-9.887 4.434-9.889 9.884-.001 2.225.651 3.891 1.746 5.634l-.999 3.648 3.742-.981zm11.387-5.464c-.074-.124-.272-.198-.57-.347-.297-.149-1.758-.868-2.031-.967-.272-.099-.47-.149-.669.149-.198.297-.768.967-.941 1.165-.173.198-.347.223-.644.074-.297-.149-1.255-.462-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.297-.347.446-.521.151-.172.2-.296.3-.495.099-.198.05-.372-.025-.521-.075-.148-.669-1.611-.916-2.206-.242-.579-.487-.501-.669-.51l-.57-.01c-.198 0-.52.074-.792.372s-1.04 1.016-1.04 2.479 1.065 2.876 1.213 3.074c.149.198 2.095 3.2 5.076 4.487.709.306 1.263.489 1.694.626.712.226 1.36.194 1.872.118.571-.085 1.758-.719 2.006-1.413.248-.695.248-1.29.173-1.414z"/>
+          </svg>
+          <span class="hidden sm:inline">WhatsApp</span>
         </a>
-        <a href="index.html#anfrage" class="inline-flex items-center px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs sm:text-sm shadow-sm transition-colors">
-          Termin anfragen
+
+        <a href="index.html#anfrage" class="inline-flex items-center px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold text-sm shadow-sm transition-all hover:shadow hover:scale-102">
+          Tour anfragen
+        </a>
+
+        <!-- Mobile Menu Toggle Button -->
+        <button id="mobileMenuBtn" type="button" aria-label="Menü öffnen" aria-expanded="false" aria-controls="mobileNav"
+                class="inline-flex md:hidden items-center justify-center p-2 rounded-xl text-slate-700 hover:text-amber-600 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500 transition-colors">
+          <svg id="menuIconClosed" class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/>
+          </svg>
+          <svg id="menuIconOpen" class="w-6 h-6 hidden" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Mobile Navigation Drawer -->
+    <div id="mobileNav" class="hidden md:hidden border-t border-slate-200 bg-white px-4 pt-3 pb-6 shadow-xl space-y-1">
+      <nav class="flex flex-col space-y-1" aria-label="Mobile Navigation">
+        <a href="index.html" class="mobile-nav-link block px-3 py-2.5 rounded-lg text-base font-semibold text-slate-800 hover:bg-amber-50 hover:text-amber-700 transition-colors">Startseite</a>
+        <a href="index.html#tour" class="mobile-nav-link block px-3 py-2.5 rounded-lg text-base font-semibold text-slate-800 hover:bg-amber-50 hover:text-amber-700 transition-colors">Die Tour</a>
+        <a href="index.html#ablauf" class="mobile-nav-link block px-3 py-2.5 rounded-lg text-base font-semibold text-slate-800 hover:bg-amber-50 hover:text-amber-700 transition-colors">So funktioniert es</a>
+        <a href="index.html#ausruestung" class="mobile-nav-link block px-3 py-2.5 rounded-lg text-base font-semibold text-slate-800 hover:bg-amber-50 hover:text-amber-700 transition-colors">Ausrüstung</a>
+        <a href="index.html#bewertungen" class="mobile-nav-link block px-3 py-2.5 rounded-lg text-base font-semibold text-slate-800 hover:bg-amber-50 hover:text-amber-700 transition-colors">Bewertungen</a>
+        <a href="index.html#preise" class="mobile-nav-link block px-3 py-2.5 rounded-lg text-base font-semibold text-slate-800 hover:bg-amber-50 hover:text-amber-700 transition-colors">Preise</a>
+        <a href="index.html#faq" class="mobile-nav-link block px-3 py-2.5 rounded-lg text-base font-semibold text-slate-800 hover:bg-amber-50 hover:text-amber-700 transition-colors">FAQ</a>
+      </nav>
+      <div class="pt-3 border-t border-slate-100 flex flex-col gap-2">
+        <a href="index.html#anfrage" class="mobile-nav-link w-full text-center py-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold text-sm shadow transition-colors">
+          Jetzt Tour anfragen
         </a>
       </div>
     </div>
@@ -554,6 +595,21 @@
           voucherBuySpinner.classList.add('hidden');
         }
       });
+
+      // Mobiles Menü
+      const mobileMenuBtn = document.getElementById('mobileMenuBtn');
+      const mobileNav = document.getElementById('mobileNav');
+      const menuIconClosed = document.getElementById('menuIconClosed');
+      const menuIconOpen = document.getElementById('menuIconOpen');
+      if (mobileMenuBtn && mobileNav) {
+        mobileMenuBtn.addEventListener('click', () => {
+          const isHidden = mobileNav.classList.contains('hidden');
+          mobileNav.classList.toggle('hidden', !isHidden);
+          if (menuIconClosed) menuIconClosed.classList.toggle('hidden', isHidden);
+          if (menuIconOpen) menuIconOpen.classList.toggle('hidden', !isHidden);
+          mobileMenuBtn.setAttribute('aria-expanded', isHidden ? 'true' : 'false');
+        });
+      }
 
       renderVoucherFields();
       updatePrices();
