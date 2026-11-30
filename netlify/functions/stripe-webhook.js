@@ -3,12 +3,13 @@ const {
   formatGermanDate,
   calculateExpiryDateString,
   formatEuroCents,
+  parseVouchersFromMetadata,
 } = require('./_lib/voucher-code');
 const { generateVoucherPdf } = require('./_lib/voucher-pdf');
 const { generateInvoicePdf } = require('./_lib/invoice-pdf');
 const {
   prepareVoucherRecord,
-  recordVoucherSale,
+  recordMultipleVoucherSales,
   markVoucherRefunded,
 } = require('./_lib/sheets');
 const { isSmtpConfigured, sendVoucherEmails } = require('./_lib/mailer');
@@ -47,15 +48,21 @@ async function handlePaidCheckoutSession(session) {
     return { skipped: true, reason: 'Zahlung noch nicht bezahlt (warte auf async_payment_succeeded)' };
   }
 
-  const voucherCode = session.metadata.voucher_code;
-  const recipientName = session.metadata.recipient_name || '';
-  const senderName = session.metadata.sender_name || '';
+  const vouchers = parseVouchersFromMetadata(session.metadata || {});
+  if (vouchers.length === 0) {
+    throw new Error(`Keine Gutscheincodes in Session ${session.id} gefunden.`);
+  }
+
   const issueDateObj = session.created ? new Date(session.created * 1000) : new Date();
   const issuedDate = formatGermanDate(issueDateObj);
   const expiryDate = calculateExpiryDateString(issueDateObj);
 
-  const amountCents = session.amount_total || 6000;
-  const amountFormatted = formatEuroCents(amountCents);
+  const quantity = vouchers.length;
+  const defaultUnitCents = parseInt(process.env.VOUCHER_PRICE_CENTS || '6000', 10);
+  const totalAmountCents = session.amount_total || quantity * defaultUnitCents;
+  const unitAmountCents = Math.round(totalAmountCents / quantity);
+  const totalAmountFormatted = formatEuroCents(totalAmountCents);
+  const unitAmountFormatted = formatEuroCents(unitAmountCents);
 
   const customerDetails = session.customer_details || {};
   const buyerName = customerDetails.name || '';
@@ -67,40 +74,51 @@ async function handlePaidCheckoutSession(session) {
       ? session.payment_intent
       : session.payment_intent?.id || '';
 
-  // 1. Vorab-Prüfung auf Duplikate (Idempotenz) & Reservierung der Belegnummer
+  // 1. Vorab-Prüfung auf Duplikate (Idempotenz) & Reservierung der gemeinsamen Belegnummer
   const prep = await prepareVoucherRecord({
-    voucherCode,
+    voucherCode: vouchers[0].voucherCode,
     stripeSessionId: session.id,
     issueDateObj,
   });
 
   if (prep.alreadyRecorded) {
-    console.log(`[stripe-webhook] Session ${session.id} (${voucherCode}) wurde bereits verarbeitet.`);
-    return { alreadyProcessed: true, voucherCode };
+    console.log(`[stripe-webhook] Session ${session.id} wurde bereits verarbeitet.`);
+    return { alreadyProcessed: true, voucherCodes: vouchers.map((v) => v.voucherCode) };
   }
 
   const receiptNumber = prep.receiptNumber;
 
-  // 2. Gutschein-PDF & Kaufbeleg-PDF generieren
-  const [voucherPdfBuffer, invoicePdfBuffer] = await Promise.all([
-    generateVoucherPdf({
-      voucherCode,
-      issuedDate: issueDateObj,
-      recipientName,
-      senderName,
-    }),
+  // 2. Einzelne Gutschein-PDFs (für E-Mail-Anhänge) + gemeinsamen Kaufbeleg generieren
+  const [voucherPdfBuffers, invoicePdfBuffer] = await Promise.all([
+    Promise.all(
+      vouchers.map((v) =>
+        generateVoucherPdf({
+          voucherCode: v.voucherCode,
+          issuedDate: issueDateObj,
+          recipientName: v.recipientName,
+          senderName: v.senderName,
+        })
+      )
+    ),
     generateInvoicePdf({
       receiptNumber,
-      voucherCode,
+      voucherCodes: vouchers.map((v) => v.voucherCode),
+      quantity,
+      unitPriceCents: unitAmountCents,
+      amountCents: totalAmountCents,
       issuedDate: issueDateObj,
       expiryDate,
       buyerName,
       buyerEmail,
       buyerAddressLines,
-      amountCents,
       paymentMethodLabel: 'Online-Zahlung',
     }),
   ]);
+
+  const enrichedVouchers = vouchers.map((v, idx) => ({
+    ...v,
+    pdfBuffer: voucherPdfBuffers[idx],
+  }));
 
   const rawBaseUrl =
     process.env.CONTEXT && process.env.CONTEXT !== 'production' && process.env.DEPLOY_PRIME_URL
@@ -109,36 +127,32 @@ async function handlePaidCheckoutSession(session) {
   const baseUrl = rawBaseUrl.replace(/\/$/, '');
   const downloadUrl = `${baseUrl}/gutschein-erfolg.html?session_id=${encodeURIComponent(session.id)}`;
 
-  // 3. E-Mail an Käufer (+ Info an Admin) versenden
+  // 3. E-Mail mit allen Einzel-Gutscheinen & Kaufbeleg versenden
   if (buyerEmail && isSmtpConfigured()) {
     await sendVoucherEmails({
       buyerEmail,
       buyerName,
-      voucherCode,
+      vouchers: enrichedVouchers,
       issuedDate,
       expiryDate,
-      recipientName,
-      senderName,
-      amountFormatted,
+      amountFormatted: totalAmountFormatted,
       receiptNumber,
       downloadUrl,
-      voucherPdfBuffer,
       invoicePdfBuffer,
     });
   } else {
     console.warn('[stripe-webhook] E-Mail-Versand übersprungen (keine Käufer-Mail oder SMTP nicht konfiguriert).');
   }
 
-  // 4. Datensatz dauerhaft in Google Sheets eintragen
-  await recordVoucherSale({
-    voucherCode,
+  // 4. Alle 1..5 Gutscheine als eigene Zeilen in Google Sheets eintragen
+  await recordMultipleVoucherSales({
+    vouchers,
     issuedDate,
     expiryDate,
-    recipientName,
-    senderName,
     buyerName,
     buyerEmail,
-    amountFormatted,
+    unitAmountFormatted,
+    receiptNumber,
     stripeSessionId: session.id,
     paymentIntentId,
     issueDateObj,
@@ -146,7 +160,9 @@ async function handlePaidCheckoutSession(session) {
 
   return {
     fulfilled: true,
-    voucherCode,
+    quantity,
+    voucherCode: vouchers[0].voucherCode,
+    voucherCodes: vouchers.map((v) => v.voucherCode),
     receiptNumber,
   };
 }
@@ -220,15 +236,28 @@ exports.handler = async (event) => {
             ? charge.payment_intent
             : charge.payment_intent?.id || '';
 
+        const isFullRefund = Boolean(
+          charge.refunded || (charge.amount > 0 && charge.amount_refunded >= charge.amount)
+        );
+        const refundAmountFormatted = charge.amount_refunded
+          ? formatEuroCents(charge.amount_refunded)
+          : '';
+
         const updateResult = await markVoucherRefunded({
           paymentIntentId,
+          isFullRefund,
+          refundAmountFormatted,
           refundReason: 'Rückerstattung',
         });
 
         return {
           statusCode: 200,
           headers: JSON_HEADERS,
-          body: JSON.stringify({ received: true, refundUpdated: updateResult.updated }),
+          body: JSON.stringify({
+            received: true,
+            refundUpdated: updateResult.updated,
+            updatedCount: updateResult.updatedCount,
+          }),
         };
       }
 
@@ -241,7 +270,6 @@ exports.handler = async (event) => {
     }
   } catch (err) {
     console.error(`[stripe-webhook] Fehler bei Verarbeitung von ${stripeEvent.type}:`, err);
-    // 500 signalisiert Stripe, den Webhook automatisch erneut zuzustellen
     return {
       statusCode: 500,
       headers: JSON_HEADERS,

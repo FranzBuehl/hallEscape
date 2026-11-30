@@ -9,9 +9,8 @@ const JSON_HEADERS = {
   'Cache-Control': 'no-store',
 };
 
-/**
- * Ermittelt die vertrauenswürdige Basis-URL der Website (verhindert Open-Redirect-Manipulation).
- */
+const MAX_VOUCHERS_PER_ORDER = 5;
+
 function resolveTrustedBaseUrl(headers = {}) {
   const origin = headers.origin || headers.Origin || '';
   if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)) {
@@ -27,6 +26,14 @@ function resolveTrustedBaseUrl(headers = {}) {
     return process.env.DEPLOY_PRIME_URL.replace(/\/$/, '');
   }
   return 'https://hall-escape.de';
+}
+
+function generateDistinctCodes(count) {
+  const set = new Set();
+  while (set.size < count) {
+    set.add(generateVoucherCode());
+  }
+  return Array.from(set);
 }
 
 exports.handler = async (event) => {
@@ -70,9 +77,30 @@ exports.handler = async (event) => {
     };
   }
 
-  const recipientName = sanitizeTextField(payload.recipientName, 45);
-  const senderName = sanitizeTextField(payload.senderName, 45);
-  const voucherCode = generateVoucherCode();
+  // Anzahl validieren (1 bis maximal 5 Gutscheine pro Bestellung)
+  const rawQty = payload.quantity !== undefined ? Number(payload.quantity) : 1;
+  if (!Number.isInteger(rawQty) || rawQty < 1 || rawQty > MAX_VOUCHERS_PER_ORDER) {
+    return {
+      statusCode: 400,
+      headers: JSON_HEADERS,
+      body: JSON.stringify({
+        error: `Bitte wähle zwischen 1 und maximal ${MAX_VOUCHERS_PER_ORDER} Gutscheinen pro Bestellung.`,
+      }),
+    };
+  }
+
+  const quantity = rawQty;
+  const rawItems = Array.isArray(payload.vouchers) ? payload.vouchers : [];
+  const codes = generateDistinctCodes(quantity);
+
+  const voucherItems = codes.map((code, idx) => {
+    const itemInput = rawItems[idx] || (idx === 0 ? payload : {});
+    return {
+      voucherCode: code,
+      recipientName: sanitizeTextField(itemInput.recipientName, 45),
+      senderName: sanitizeTextField(itemInput.senderName, 45),
+    };
+  });
 
   const priceCents = parseInt(process.env.VOUCHER_PRICE_CENTS || '6000', 10);
   if (Number.isNaN(priceCents) || priceCents < 100) {
@@ -89,21 +117,25 @@ exports.handler = async (event) => {
       ? 'inkl. 19 % MwSt.'
       : 'Endpreis gem. § 19 UStG (umsatzsteuerfrei)';
 
-  const personalizationParts = [];
-  if (recipientName) personalizationParts.push(`Für: ${recipientName}`);
-  if (senderName) personalizationParts.push(`Von: ${senderName}`);
   const descriptionParts = [
-    'Erlebnisgutschein für 1 Rätseltour (2–5 Personen) in Schwäbisch Hall · Sofort-Download & E-Mail-Versand (PDF)',
-    ...personalizationParts,
+    quantity === 1
+      ? 'Erlebnisgutschein für 1 Rätseltour (2–5 Personen) in Schwäbisch Hall · Sofort-Download & E-Mail-Versand (PDF)'
+      : `Je Gutschein gültig für 1 Rätseltour (2–5 Personen) in Schwäbisch Hall · ${quantity} separate DIN-A4-PDFs per Download & E-Mail`,
     taxNote,
   ];
 
   const metadata = {
     product_type: 'hall_escape_voucher',
-    voucher_code: voucherCode,
-    recipient_name: recipientName,
-    sender_name: senderName,
+    quantity: String(quantity),
+    voucher_code: voucherItems[0].voucherCode,
+    voucher_codes: voucherItems.map((v) => v.voucherCode).join(','),
   };
+
+  voucherItems.forEach((v, idx) => {
+    const n = idx + 1;
+    if (v.recipientName) metadata[`recipient_${n}`] = v.recipientName;
+    if (v.senderName) metadata[`sender_${n}`] = v.senderName;
+  });
 
   const baseUrl = resolveTrustedBaseUrl(event.headers);
   const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
@@ -115,7 +147,7 @@ exports.handler = async (event) => {
       billing_address_collection: 'required',
       line_items: [
         {
-          quantity: 1,
+          quantity,
           price_data: {
             currency: 'eur',
             unit_amount: priceCents,
@@ -130,10 +162,13 @@ exports.handler = async (event) => {
       metadata,
       payment_intent_data: {
         metadata,
-        description: `Hall Escape Gutschein ${voucherCode}`,
+        description:
+          quantity === 1
+            ? `Hall Escape Gutschein ${voucherItems[0].voucherCode}`
+            : `Hall Escape Gutscheine (${quantity}x): ${metadata.voucher_codes}`,
       },
       success_url: `${baseUrl}/gutschein-erfolg.html?session_id={CHECKOUT_SESSION_ID}`,
-      cancel_url: `${baseUrl}/#gutschein`,
+      cancel_url: `${baseUrl}/gutschein.html`,
     });
 
     return {

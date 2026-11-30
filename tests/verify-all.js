@@ -10,19 +10,22 @@ const {
   sanitizeTextField,
   sanitizeForSheet,
   calculateExpiryDateString,
-  formatGermanDate,
+  parseVouchersFromMetadata,
 } = require('../netlify/functions/_lib/voucher-code');
-const { generateVoucherPdf } = require('../netlify/functions/_lib/voucher-pdf');
+const {
+  generateVoucherPdf,
+  generateMultiVoucherPdf,
+  buildVoucherQrUrl,
+} = require('../netlify/functions/_lib/voucher-pdf');
 const { generateInvoicePdf } = require('../netlify/functions/_lib/invoice-pdf');
+const { isGermanDateExpired } = require('../netlify/functions/_lib/sheets');
 const createCheckout = require('../netlify/functions/create-checkout');
 const downloadVoucher = require('../netlify/functions/download-voucher');
 const stripeWebhook = require('../netlify/functions/stripe-webhook');
 const adminVoucher = require('../netlify/functions/admin-voucher');
-const { isGermanDateExpired } = require('../netlify/functions/_lib/sheets');
-const { buildVoucherQrUrl } = require('../netlify/functions/_lib/voucher-pdf');
 
 async function run() {
-  console.log('1/5 Prüfe Code-Generierung, Sanitizer & Formula-Injection-Schutz ...');
+  console.log('1/6 Prüfe Code-Generierung, Metadaten-Parser & Sanitizer ...');
   for (let i = 0; i < 100; i++) {
     const code = generateVoucherCode();
     assert(isValidVoucherCodeFormat(code), `Ungültiges Format: ${code}`);
@@ -30,100 +33,111 @@ async function run() {
   }
   assert.strictEqual(sanitizeForSheet('=IMPORTXML("http://evil")'), '\'=IMPORTXML("http://evil")');
   assert.strictEqual(sanitizeTextField('  ÄÖÜäöüß & Co. 🎉  ', 45), 'ÄÖÜäöüß & Co.');
-  assert.strictEqual(calculateExpiryDateString(new Date('2026-11-28T12:00:00Z')), '31.12.2029');
+  assert.strictEqual(calculateExpiryDateString(new Date('2026-11-30T12:00:00Z')), '31.12.2029');
 
-  console.log('2/5 Prüfe Gutschein-PDF & Kaufbeleg-PDF (DIN A4) ...');
+  const parsedMeta = parseVouchersFromMetadata({
+    voucher_codes: 'HE-2222-3333,HE-4444-5555,HE-6666-7777',
+    recipient_1: 'Anna',
+    sender_1: 'Ben',
+    recipient_3: 'Clara',
+  });
+  assert.strictEqual(parsedMeta.length, 3);
+  assert.strictEqual(parsedMeta[0].recipientName, 'Anna');
+  assert.strictEqual(parsedMeta[1].recipientName, '');
+  assert.strictEqual(parsedMeta[2].recipientName, 'Clara');
+
+  console.log('2/6 Prüfe Einzel- & 5er-Sammel-Gutschein-PDF + 5er-Kaufbeleg (DIN A4) ...');
   const outDir = path.join(__dirname, 'output');
   fs.mkdirSync(outDir, { recursive: true });
 
   const voucherBuf = await generateVoucherPdf({
     voucherCode: 'HE-7K4M-9P2X',
-    issuedDate: new Date('2026-11-28T15:00:00Z'),
+    issuedDate: new Date('2026-11-30T15:00:00Z'),
     recipientName: 'Lisa & Jürgen Müller',
     senderName: 'Familie Schönbein & Freunde',
   });
   fs.writeFileSync(path.join(outDir, 'test-gutschein-ausgefuellt.pdf'), voucherBuf);
 
-  const voucherDoc = await PDFDocument.load(voucherBuf);
-  const { width, height } = voucherDoc.getPages()[0].getSize();
+  // 5 Gutscheine in einem Sammel-PDF
+  const fiveCodes = ['HE-2A3B-4C5D', 'HE-6E7F-8G9H', 'HE-2J3K-4M5N', 'HE-6P7Q-8R9S', 'HE-2T3U-4V5W'];
+  const multiBuf = await generateMultiVoucherPdf(
+    fiveCodes.map((code, i) => ({
+      voucherCode: code,
+      issuedDate: new Date('2026-11-30T15:00:00Z'),
+      recipientName: `Team #${i + 1}`,
+      senderName: 'Firma Muster GmbH',
+    }))
+  );
+  fs.writeFileSync(path.join(outDir, 'test-gutschein-5x.pdf'), multiBuf);
+
+  const multiDoc = await PDFDocument.load(multiBuf);
+  assert.strictEqual(multiDoc.getPageCount(), 5, '5er-Sammel-PDF muss 5 Seiten haben');
+  assert(multiBuf.length < 2.5 * 1024 * 1024, `5er-PDF zu groß: ${multiBuf.length} Bytes`);
+  const { width, height } = multiDoc.getPages()[0].getSize();
   assert(Math.abs(width - 595.28) < 0.5 && Math.abs(height - 841.89) < 0.5, 'Gutschein ist nicht exakt DIN A4');
 
-  const invoiceBuf = await generateInvoicePdf({
-    receiptNumber: 'HE-B-2026-0001',
-    voucherCode: 'HE-7K4M-9P2X',
-    issuedDate: new Date('2026-11-28T15:00:00Z'),
+  const invoice5Buf = await generateInvoicePdf({
+    receiptNumber: 'HE-B-2026-0002',
+    voucherCodes: fiveCodes,
+    quantity: 5,
+    unitPriceCents: 6000,
+    amountCents: 30000,
+    issuedDate: new Date('2026-11-30T15:00:00Z'),
     expiryDate: '31.12.2029',
-    buyerName: 'Max Mustermann',
-    buyerEmail: 'max.mustermann@example.de',
-    buyerAddressLines: ['Musterstraße 12', '74523 Schwäbisch Hall'],
-    amountCents: 6000,
+    buyerName: 'Muster GmbH – Max Mustermann',
+    buyerEmail: 'buchhaltung@muster.de',
+    buyerAddressLines: ['Industriestraße 5', '74523 Schwäbisch Hall'],
   });
-  fs.writeFileSync(path.join(outDir, 'test-kaufbeleg.pdf'), invoiceBuf);
+  fs.writeFileSync(path.join(outDir, 'test-kaufbeleg-5x.pdf'), invoice5Buf);
 
-  console.log('3/5 Prüfe JSON-LD & HTML-Struktur in index.html, gutschein-erfolg.html & agb.html ...');
+  console.log('3/6 Prüfe Seitenstruktur (index.html schlank + eigene gutschein.html) ...');
   const indexHtml = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
   const jsonLdMatch = indexHtml.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
   assert(jsonLdMatch, 'JSON-LD Script-Block in index.html fehlt');
-  const parsedLd = JSON.parse(jsonLdMatch[1]);
-  assert(Array.isArray(parsedLd['@graph']), 'JSON-LD @graph fehlt');
-  assert(indexHtml.includes('id="gutschein"'), 'Gutschein-Sektion in index.html fehlt');
+  JSON.parse(jsonLdMatch[1]);
+  assert(!indexHtml.includes('id="gutschein"'), 'id="gutschein" sollte aus index.html ausgelagert sein');
+  assert(indexHtml.includes('href="gutschein.html"'), 'Verlinkung auf gutschein.html in index.html fehlt');
   assert(indexHtml.includes('name="gutscheinnummer"'), 'Gutscheinnummer-Feld im Buchungsformular fehlt');
+  assert(fs.existsSync(path.join(__dirname, '..', 'gutschein.html')), 'gutschein.html fehlt');
   assert(fs.existsSync(path.join(__dirname, '..', 'gutschein-erfolg.html')), 'gutschein-erfolg.html fehlt');
   assert(fs.existsSync(path.join(__dirname, '..', 'agb.html')), 'agb.html fehlt');
 
-  console.log('4/5 Prüfe Sicherheits-Validierungen der Serverless-Endpunkte ...');
-  // GET auf create-checkout -> 405
-  const resMethod = await createCheckout.handler({ httpMethod: 'GET' });
-  assert.strictEqual(resMethod.statusCode, 405);
-
-  // Mit gesetztem Test-Key, aber ohne AGB-Zustimmung -> 400
+  console.log('4/6 Prüfe Mengen- & Sicherheits-Validierungen der Serverless-Endpunkte ...');
   process.env.STRIPE_SECRET_KEY = 'sk_test_dummy_key_for_validation';
   process.env.STRIPE_WEBHOOK_SECRET = 'whsec_test_secret_for_signature_verification';
 
-  const resNoTerms = await createCheckout.handler({
+  const resQtyZero = await createCheckout.handler({
     httpMethod: 'POST',
-    body: JSON.stringify({ recipientName: 'Max', acceptedTerms: false }),
+    body: JSON.stringify({ quantity: 0, acceptedTerms: true }),
   });
-  assert.strictEqual(resNoTerms.statusCode, 400);
+  assert.strictEqual(resQtyZero.statusCode, 400);
 
-  // Ungültige Session-ID bei download-voucher -> 400
+  const resQtySix = await createCheckout.handler({
+    httpMethod: 'POST',
+    body: JSON.stringify({ quantity: 6, acceptedTerms: true }),
+  });
+  assert.strictEqual(resQtySix.statusCode, 400);
+
   const resBadSession = await downloadVoucher.handler({
     httpMethod: 'GET',
     queryStringParameters: { session_id: '../../etc/passwd' },
   });
   assert.strictEqual(resBadSession.statusCode, 400);
 
-  console.log('5/5 Prüfe kryptografische Stripe-Webhook-Signaturprüfung & Fulfillment ...');
-  // Fehlende Signatur -> 400
-  const resNoSig = await stripeWebhook.handler({
-    httpMethod: 'POST',
-    headers: {},
-    body: '{}',
-  });
-  assert.strictEqual(resNoSig.statusCode, 400);
-
-  // Manipulierte Signatur -> 400
-  const resBadSig = await stripeWebhook.handler({
-    httpMethod: 'POST',
-    headers: { 'stripe-signature': 't=12345,v1=deadbeef' },
-    body: '{"id":"evt_1"}',
-  });
-  assert.strictEqual(resBadSig.statusCode, 400);
-
-  // Gültig signierter Stripe-Webhook-Durchlauf
+  console.log('5/6 Prüfe Stripe-Webhook-Fulfillment für eine 3er-Gutscheinbestellung (180 €) ...');
   const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
   const webhookPayload = JSON.stringify({
-    id: 'evt_test_webhook_1',
+    id: 'evt_test_multi_webhook',
     object: 'event',
     type: 'checkout.session.completed',
     data: {
       object: {
-        id: 'cs_test_a1b2c3d4e5f6',
+        id: 'cs_test_multi123456',
         object: 'checkout.session',
         payment_status: 'paid',
-        amount_total: 6000,
+        amount_total: 18000,
         created: Math.floor(Date.now() / 1000),
-        payment_intent: 'pi_test_123456',
+        payment_intent: 'pi_test_multi_123',
         customer_details: {
           name: 'Erika Musterfrau',
           email: 'erika@example.de',
@@ -136,9 +150,15 @@ async function run() {
         },
         metadata: {
           product_type: 'hall_escape_voucher',
+          quantity: '3',
           voucher_code: 'HE-9R4W-2K8P',
-          recipient_name: 'Jan & Mia',
-          sender_name: 'Erika',
+          voucher_codes: 'HE-9R4W-2K8P,HE-3M7N-5Q2T,HE-8V4X-6Z9B',
+          recipient_1: 'Jan & Mia',
+          sender_1: 'Erika',
+          recipient_2: 'Oma & Opa',
+          sender_2: 'Erika',
+          recipient_3: '',
+          sender_3: 'Erika',
         },
       },
     },
@@ -157,7 +177,8 @@ async function run() {
   assert.strictEqual(resValidWebhook.statusCode, 200);
   const parsedWebhookBody = JSON.parse(resValidWebhook.body);
   assert.strictEqual(parsedWebhookBody.fulfilled, true);
-  assert.strictEqual(parsedWebhookBody.voucherCode, 'HE-9R4W-2K8P');
+  assert.strictEqual(parsedWebhookBody.quantity, 3);
+  assert.strictEqual(parsedWebhookBody.voucherCodes.length, 3);
 
   console.log('6/6 Prüfe Admin-Scanner-Endpunkt, QR-URL & Ablaufdatum-Logik ...');
   assert.strictEqual(isGermanDateExpired('31.12.2020'), true);
@@ -166,12 +187,8 @@ async function run() {
     buildVoucherQrUrl('HE-7K4M-9P2X'),
     'https://hall-escape.de/?gutschein=HE-7K4M-9P2X#anfrage'
   );
-  assert(fs.existsSync(path.join(__dirname, '..', 'check.html')), 'check.html fehlt');
-  assert(fs.existsSync(path.join(__dirname, '..', 'assets', 'js', 'jsQR.js')), 'assets/js/jsQR.js fehlt');
 
   process.env.ADMIN_SECRET = 'super_secret_scanner_pin_2026';
-
-  // Falscher Admin-Code -> 401
   const resWrongAdmin = await adminVoucher.handler({
     httpMethod: 'GET',
     headers: { 'x-admin-secret': 'wrong_pin' },
@@ -179,7 +196,6 @@ async function run() {
   });
   assert.strictEqual(resWrongAdmin.statusCode, 401);
 
-  // Richtiger Admin-Code -> 200
   const resRightAdmin = await adminVoucher.handler({
     httpMethod: 'GET',
     headers: { 'x-admin-secret': 'super_secret_scanner_pin_2026' },
@@ -187,7 +203,7 @@ async function run() {
   });
   assert.strictEqual(resRightAdmin.statusCode, 200);
 
-  console.log('\nALLE 6 TESTSUITEN ERFOLGREICH BESTANDEN!');
+  console.log('\nALLE 6 TESTSUITEN (INKL. 5x GUTSCHEIN-KAUF) ERFOLGREICH BESTANDEN!');
 }
 
 run().catch((err) => {

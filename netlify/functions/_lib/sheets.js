@@ -122,9 +122,9 @@ async function readAllRows(accessToken) {
 }
 
 /**
- * Hängt eine Zeile im RAW-Modus an (verhindert jegliche Formel-Ausführung).
+ * Hängt eine oder mehrere Zeilen im RAW-Modus an (verhindert jegliche Formel-Ausführung).
  */
-async function appendRawRow(accessToken, rowValues) {
+async function appendRawRows(accessToken, rowsMatrix) {
   const { spreadsheetId, tabName } = getSheetConfig();
   const range = encodeURIComponent(`${tabName}!A:M`);
   const url = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${range}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`;
@@ -135,13 +135,17 @@ async function appendRawRow(accessToken, rowValues) {
       Authorization: `Bearer ${accessToken}`,
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify({ values: [rowValues] }),
+    body: JSON.stringify({ values: rowsMatrix }),
   });
 
   if (!res.ok) {
     const errText = await res.text();
     throw new Error(`Google Sheets Schreibfehler (${res.status}): ${errText}`);
   }
+}
+
+async function appendRawRow(accessToken, rowValues) {
+  return appendRawRows(accessToken, [rowValues]);
 }
 
 /**
@@ -244,18 +248,128 @@ async function recordVoucherSale({
 }
 
 /**
- * Markiert einen Gutschein bei Rückerstattung / Widerruf (charge.refunded)
- * in Google Sheets automatisch als "Storniert / Erstattet".
+ * Speichert 1 bis 5 verkaufte Gutscheine einer Bestellung idempotent in einem Rutsch
+ * in Google Sheets (eine eigene Zeile pro Gutscheinnummer, gemeinsame Belegnummer).
  */
-async function markVoucherRefunded({ paymentIntentId, stripeSessionId, refundReason = '' }) {
+async function recordMultipleVoucherSales({
+  vouchers = [],
+  issuedDate,
+  expiryDate,
+  buyerName,
+  buyerEmail,
+  unitAmountFormatted,
+  receiptNumber: precomputedReceiptNumber,
+  stripeSessionId,
+  paymentIntentId,
+  issueDateObj = new Date(),
+}) {
+  const year = getGermanYear(issueDateObj);
+
+  if (!isSheetsConfigured()) {
+    console.warn('[sheets] Google Sheets ist noch nicht konfiguriert – verwende Fallback-Belegnummer.');
+    const fallbackSuffix = stripeSessionId ? stripeSessionId.slice(-6).toUpperCase() : 'LOCAL1';
+    return {
+      alreadyRecorded: false,
+      sheetsSaved: false,
+      receiptNumber: precomputedReceiptNumber || `HE-B-${year}-${fallbackSuffix}`,
+    };
+  }
+
+  const accessToken = await getGoogleAccessToken();
+  const rows = await readAllRows(accessToken);
+
+  if (rows.length === 0) {
+    await appendRawRow(accessToken, HEADER_ROW);
+    rows.push(HEADER_ROW);
+  }
+
+  const codesSet = new Set(vouchers.map((v) => v.voucherCode).filter(Boolean));
+  for (let i = 1; i < rows.length; i++) {
+    const row = rows[i];
+    const existingCode = row[0] || '';
+    const existingReceipt = row[9] || '';
+    const existingSessionId = row[10] || '';
+
+    if (
+      (stripeSessionId && existingSessionId === stripeSessionId) ||
+      (existingCode && codesSet.has(existingCode))
+    ) {
+      return {
+        alreadyRecorded: true,
+        sheetsSaved: true,
+        receiptNumber: existingReceipt || precomputedReceiptNumber || `HE-B-${year}-${String(i).padStart(4, '0')}`,
+        status: row[1] || 'Offen',
+      };
+    }
+  }
+
+  let receiptNumber = precomputedReceiptNumber;
+  if (!receiptNumber) {
+    const yearPrefix = `HE-B-${year}-`;
+    let maxSeq = 0;
+    for (let i = 1; i < rows.length; i++) {
+      const rNum = rows[i][9] || '';
+      if (rNum.startsWith(yearPrefix)) {
+        const parsed = parseInt(rNum.slice(yearPrefix.length), 10);
+        if (!Number.isNaN(parsed) && parsed > maxSeq) {
+          maxSeq = parsed;
+        }
+      }
+    }
+    receiptNumber = `${yearPrefix}${String(maxSeq + 1).padStart(4, '0')}`;
+  }
+
+  const newRows = vouchers.map((v) => [
+    sanitizeForSheet(v.voucherCode),
+    'Offen',
+    sanitizeForSheet(issuedDate),
+    sanitizeForSheet(expiryDate),
+    sanitizeForSheet(v.recipientName || '—'),
+    sanitizeForSheet(v.senderName || '—'),
+    sanitizeForSheet(buyerName || '—'),
+    sanitizeForSheet(buyerEmail || '—'),
+    sanitizeForSheet(unitAmountFormatted),
+    receiptNumber,
+    sanitizeForSheet(stripeSessionId || ''),
+    sanitizeForSheet(paymentIntentId || ''),
+    '',
+  ]);
+
+  if (newRows.length > 0) {
+    await appendRawRows(accessToken, newRows);
+  }
+
+  return {
+    alreadyRecorded: false,
+    sheetsSaved: true,
+    receiptNumber,
+    status: 'Offen',
+  };
+}
+
+/**
+ * Markiert Gutscheine bei Rückerstattung / Widerruf (charge.refunded) in Google Sheets.
+ * - Vollständige Erstattung: Alle zugehörigen Gutscheine der Bestellung werden auf "Storniert / Erstattet" gesetzt.
+ * - Teilerstattung (z. B. 1 von 3 Gutscheinen erstattet): Hinterlegt einen klaren Prüfhinweis in der Notizspalte,
+ *   damit nicht versehentlich alle 3 Gutscheine gesperrt werden.
+ */
+async function markVoucherRefunded({
+  paymentIntentId,
+  stripeSessionId,
+  isFullRefund = true,
+  refundAmountFormatted = '',
+  refundReason = '',
+}) {
   if (!isSheetsConfigured()) {
     console.warn('[sheets] Google Sheets nicht konfiguriert – Storno-Update übersprungen.');
-    return { updated: false };
+    return { updated: false, updatedCount: 0 };
   }
 
   const accessToken = await getGoogleAccessToken();
   const { spreadsheetId, tabName } = getSheetConfig();
   const rows = await readAllRows(accessToken);
+
+  let updatedCount = 0;
 
   for (let i = 1; i < rows.length; i++) {
     const row = rows[i];
@@ -266,48 +380,64 @@ async function markVoucherRefunded({ paymentIntentId, stripeSessionId, refundRea
     const matchesSession = stripeSessionId && rowSessionId === stripeSessionId;
 
     if (matchesPi || matchesSession) {
-      const rowNumber = i + 1; // 1-basierter Zeilenindex in Google Sheets
+      const rowNumber = i + 1;
       const existingNote = row[12] ? `${row[12]} | ` : '';
       const timestamp = new Intl.DateTimeFormat('de-DE', {
         timeZone: 'Europe/Berlin',
         dateStyle: 'short',
         timeStyle: 'short',
       }).format(new Date());
-      const note = `${existingNote}Erstattet via Stripe am ${timestamp}${refundReason ? ` (${refundReason})` : ''}`;
 
-      // Status (Spalte B) und Notiz (Spalte M) aktualisieren
-      const statusRange = encodeURIComponent(`${tabName}!B${rowNumber}`);
-      const noteRange = encodeURIComponent(`${tabName}!M${rowNumber}`);
+      if (isFullRefund) {
+        const note = `${existingNote}Erstattet via Stripe am ${timestamp}${refundReason ? ` (${refundReason})` : ''}`;
+        const statusRange = encodeURIComponent(`${tabName}!B${rowNumber}`);
+        const noteRange = encodeURIComponent(`${tabName}!M${rowNumber}`);
 
-      await fetch(
-        `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${statusRange}?valueInputOption=RAW`,
-        {
-          method: 'PUT',
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({ values: [['Storniert / Erstattet']] }),
-        }
-      );
+        await fetch(
+          `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${statusRange}?valueInputOption=RAW`,
+          {
+            method: 'PUT',
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ values: [['Storniert / Erstattet']] }),
+          }
+        );
 
-      await fetch(
-        `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${noteRange}?valueInputOption=RAW`,
-        {
-          method: 'PUT',
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({ values: [[sanitizeForSheet(note)]] }),
-        }
-      );
+        await fetch(
+          `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${noteRange}?valueInputOption=RAW`,
+          {
+            method: 'PUT',
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ values: [[sanitizeForSheet(note)]] }),
+          }
+        );
+      } else {
+        const partialNote = `${existingNote}Teilerstattung (${refundAmountFormatted || 'Stripe'}) am ${timestamp} – bitte stornierten Einzelgutschein prüfen`;
+        const noteRange = encodeURIComponent(`${tabName}!M${rowNumber}`);
 
-      return { updated: true, voucherCode: row[0], rowNumber };
+        await fetch(
+          `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${noteRange}?valueInputOption=RAW`,
+          {
+            method: 'PUT',
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ values: [[sanitizeForSheet(partialNote)]] }),
+          }
+        );
+      }
+
+      updatedCount++;
     }
   }
 
-  return { updated: false };
+  return { updated: updatedCount > 0, updatedCount };
 }
 
 /**
@@ -578,6 +708,7 @@ module.exports = {
   isSheetsConfigured,
   prepareVoucherRecord,
   recordVoucherSale,
+  recordMultipleVoucherSales,
   markVoucherRefunded,
   findVoucherByCode,
   updateVoucherRedemptionStatus,

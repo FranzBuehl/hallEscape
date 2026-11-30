@@ -100,6 +100,44 @@ function formatEuroCents(cents) {
   return `${euros} €`;
 }
 
+/**
+ * Liest alle Gutscheine (1 bis 5 Stück) konsistent aus den Stripe-Session-Metadaten aus.
+ * Unterstützt sowohl Mehrfach-Bestellungen (voucher_codes, recipient_1..5, sender_1..5)
+ * als auch Einzel-Bestellungen (voucher_code, recipient_name, sender_name).
+ */
+function parseVouchersFromMetadata(metadata = {}) {
+  const rawCodes = (metadata.voucher_codes || metadata.voucher_code || '').trim();
+  if (!rawCodes) return [];
+
+  const codes = rawCodes
+    .split(',')
+    .map((c) => c.trim())
+    .filter(Boolean);
+
+  return codes.map((code, idx) => {
+    const num = idx + 1;
+    const recipientName =
+      metadata[`recipient_${num}`] !== undefined
+        ? metadata[`recipient_${num}`]
+        : idx === 0
+        ? metadata.recipient_name || ''
+        : '';
+    const senderName =
+      metadata[`sender_${num}`] !== undefined
+        ? metadata[`sender_${num}`]
+        : idx === 0
+        ? metadata.sender_name || ''
+        : '';
+
+    return {
+      index: idx,
+      voucherCode: code,
+      recipientName: recipientName || '',
+      senderName: senderName || '',
+    };
+  });
+}
+
 module.exports = {
   generateVoucherCode,
   isValidVoucherCodeFormat,
@@ -109,4 +147,5 @@ module.exports = {
   getGermanYear,
   calculateExpiryDateString,
   formatEuroCents,
+  parseVouchersFromMetadata,
 };

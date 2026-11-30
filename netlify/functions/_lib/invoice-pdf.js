@@ -13,22 +13,32 @@ const COLOR_BORDER = rgb(0.886, 0.910, 0.941); // slate-200
 const COLOR_BG_BOX = rgb(0.973, 0.980, 0.988); // slate-50
 
 /**
- * Erstellt einen einseitigen DIN-A4-Kaufbeleg / Rechnung als PDF.
- * Unterstützt sowohl Kleinunternehmerregelung (§ 19 UStG, Standard)
- * als auch Regelbesteuerung (19 % MwSt. via TAX_MODE=ust_19).
+ * Erstellt einen einseitigen DIN-A4-Kaufbeleg / Rechnung als PDF für 1 bis 5 Gutscheine.
  */
 async function generateInvoicePdf({
   receiptNumber,
-  voucherCode,
+  voucherCode = '',
+  voucherCodes = [],
+  quantity = 1,
+  unitPriceCents = 6000,
   issuedDate = new Date(),
   expiryDate = '',
   buyerName = '',
   buyerEmail = '',
   buyerAddressLines = [],
-  amountCents = 6000,
+  amountCents,
   paymentMethodLabel = 'Online-Zahlung',
 }) {
   const { regularFontBytes, boldFontBytes } = loadAssets();
+
+  const codesList =
+    Array.isArray(voucherCodes) && voucherCodes.length > 0
+      ? voucherCodes.map((c) => sanitizeTextField(c, 24)).filter(Boolean)
+      : [sanitizeTextField(voucherCode, 24)].filter(Boolean);
+
+  const qty = Math.max(1, Number(quantity) || codesList.length || 1);
+  const totalCents = amountCents !== undefined ? Number(amountCents) : qty * Number(unitPriceCents);
+  const singleCents = qty > 0 ? Math.round(totalCents / qty) : Number(unitPriceCents);
 
   const doc = await PDFDocument.create();
   doc.registerFontkit(fontkit);
@@ -51,7 +61,6 @@ async function generateInvoicePdf({
   const contentWidth = A4_WIDTH - marginX * 2;
   let y = A4_HEIGHT - 60;
 
-  // Kopfbereich: Marke links, Anbieter rechts
   page.drawText('HALL ESCAPE', {
     x: marginX,
     y,
@@ -67,7 +76,6 @@ async function generateInvoicePdf({
     color: COLOR_AMBER,
   });
 
-  // Goldene Akzentlinie oben
   page.drawRectangle({
     x: marginX,
     y: y - 30,
@@ -78,7 +86,6 @@ async function generateInvoicePdf({
 
   y -= 62;
 
-  // Absenderzeile klein über Empfängerblock
   page.drawText('Franz Bühler · Hall Escape · Friedrichstraße 19 · 74523 Schwäbisch Hall', {
     x: marginX,
     y,
@@ -87,7 +94,6 @@ async function generateInvoicePdf({
     color: COLOR_MUTED,
   });
 
-  // Rechte Spalte: Belegdaten
   const metaX = 355;
   page.drawText('Beleg- / Rechnungs-Nr.:', { x: metaX, y, size: 9, font: fontRegular, color: COLOR_MUTED });
   page.drawText(sanitizeTextField(receiptNumber, 32), { x: metaX, y: y - 13, size: 10, font: fontBold, color: COLOR_DARK });
@@ -98,7 +104,6 @@ async function generateInvoicePdf({
   page.drawText('Zahlungsstatus:', { x: metaX, y: y - 68, size: 9, font: fontRegular, color: COLOR_MUTED });
   page.drawText(`Bezahlt am ${dateStr}`, { x: metaX, y: y - 81, size: 10, font: fontBold, color: COLOR_DARK });
 
-  // Linke Spalte: Käuferangaben
   let addrY = y - 18;
   page.drawText('Käufer / Rechnungsempfänger:', {
     x: marginX,
@@ -133,7 +138,6 @@ async function generateInvoicePdf({
 
   y -= 130;
 
-  // Überschrift
   page.drawText('Rechnung / Kaufbeleg', {
     x: marginX,
     y,
@@ -154,38 +158,68 @@ async function generateInvoicePdf({
   });
 
   page.drawText('Pos.', { x: marginX + 10, y: y + 2, size: 9, font: fontBold, color: COLOR_DARK });
-  page.drawText('Beschreibung', { x: marginX + 48, y: y + 2, size: 9, font: fontBold, color: COLOR_DARK });
-  page.drawText('Menge', { x: marginX + 340, y: y + 2, size: 9, font: fontBold, color: COLOR_DARK });
-  page.drawText('Betrag', { x: marginX + 415, y: y + 2, size: 9, font: fontBold, color: COLOR_DARK });
+  page.drawText('Beschreibung', { x: marginX + 42, y: y + 2, size: 9, font: fontBold, color: COLOR_DARK });
+  page.drawText('Menge', { x: marginX + 285, y: y + 2, size: 9, font: fontBold, color: COLOR_DARK });
+  page.drawText('Einzelpreis', { x: marginX + 340, y: y + 2, size: 9, font: fontBold, color: COLOR_DARK });
+  page.drawText('Gesamt', { x: marginX + 418, y: y + 2, size: 9, font: fontBold, color: COLOR_DARK });
 
   y -= 28;
 
-  // Position 1
-  const grossFormatted = formatEuroCents(amountCents);
+  const grossFormatted = formatEuroCents(totalCents);
+  const singleFormatted = formatEuroCents(singleCents);
+
   page.drawText('1', { x: marginX + 10, y, size: 9.5, font: fontRegular, color: COLOR_DARK });
   page.drawText('Gutschein: Hall Escape – Stadträtsel-Tour', {
-    x: marginX + 48,
+    x: marginX + 42,
     y,
     size: 9.5,
     font: fontBold,
     color: COLOR_DARK,
   });
-  page.drawText('1 Stk.', { x: marginX + 340, y, size: 9.5, font: fontRegular, color: COLOR_DARK });
-  page.drawText(grossFormatted, { x: marginX + 415, y, size: 9.5, font: fontBold, color: COLOR_DARK });
+  page.drawText(`${qty} Stk.`, { x: marginX + 285, y, size: 9.5, font: fontRegular, color: COLOR_DARK });
+  page.drawText(singleFormatted, { x: marginX + 340, y, size: 9.5, font: fontRegular, color: COLOR_DARK });
+  page.drawText(grossFormatted, { x: marginX + 418, y, size: 9.5, font: fontBold, color: COLOR_DARK });
 
   y -= 15;
-  page.drawText(`Gutscheinnummer: ${sanitizeTextField(voucherCode, 24)} (für 1 Team / 2–5 Personen)`, {
-    x: marginX + 48,
+  page.drawText('Je Gutschein gültig für 1 Team (2–5 Personen) in Schwäbisch Hall', {
+    x: marginX + 42,
     y,
     size: 8.5,
     font: fontRegular,
     color: COLOR_MUTED,
   });
 
+  // Gutscheinnummer(n) übersichtlich auflisten (bis zu 3 pro Zeile)
+  if (codesList.length > 0) {
+    const label = codesList.length === 1 ? 'Gutscheinnummer:' : 'Gutscheinnummern:';
+    const chunks = [];
+    for (let i = 0; i < codesList.length; i += 3) {
+      chunks.push(codesList.slice(i, i + 3).join(', '));
+    }
+    y -= 14;
+    page.drawText(`${label} ${chunks[0]}`, {
+      x: marginX + 42,
+      y,
+      size: 8.5,
+      font: fontBold,
+      color: COLOR_DARK,
+    });
+    for (let c = 1; c < chunks.length; c++) {
+      y -= 12;
+      page.drawText(chunks[c], {
+        x: marginX + 42,
+        y,
+        size: 8.5,
+        font: fontBold,
+        color: COLOR_DARK,
+      });
+    }
+  }
+
   if (expiryDate) {
-    y -= 13;
+    y -= 14;
     page.drawText(`Gültig bis: ${sanitizeTextField(expiryDate, 20)} · Digitale Zustellung per PDF / E-Mail`, {
-      x: marginX + 48,
+      x: marginX + 42,
       y,
       size: 8.5,
       font: fontRegular,
@@ -204,24 +238,23 @@ async function generateInvoicePdf({
 
   y -= 22;
 
-  // Summenblock
   if (taxMode === 'ust_19') {
-    const netCents = Math.round(amountCents / 1.19);
-    const vatCents = amountCents - netCents;
+    const netCents = Math.round(totalCents / 1.19);
+    const vatCents = totalCents - netCents;
 
     page.drawText('Nettobetrag:', { x: marginX + 290, y, size: 9.5, font: fontRegular, color: COLOR_MUTED });
-    page.drawText(formatEuroCents(netCents), { x: marginX + 415, y, size: 9.5, font: fontRegular, color: COLOR_DARK });
+    page.drawText(formatEuroCents(netCents), { x: marginX + 418, y, size: 9.5, font: fontRegular, color: COLOR_DARK });
     y -= 16;
 
     page.drawText('zzgl. 19 % Umsatzsteuer:', { x: marginX + 290, y, size: 9.5, font: fontRegular, color: COLOR_MUTED });
-    page.drawText(formatEuroCents(vatCents), { x: marginX + 415, y, size: 9.5, font: fontRegular, color: COLOR_DARK });
+    page.drawText(formatEuroCents(vatCents), { x: marginX + 418, y, size: 9.5, font: fontRegular, color: COLOR_DARK });
     y -= 20;
 
     page.drawText('Gesamtbetrag (Brutto):', { x: marginX + 290, y, size: 11, font: fontBold, color: COLOR_DARK });
-    page.drawText(grossFormatted, { x: marginX + 415, y, size: 11, font: fontBold, color: COLOR_DARK });
+    page.drawText(grossFormatted, { x: marginX + 418, y, size: 11, font: fontBold, color: COLOR_DARK });
   } else {
     page.drawText('Gesamtbetrag:', { x: marginX + 290, y, size: 11, font: fontBold, color: COLOR_DARK });
-    page.drawText(grossFormatted, { x: marginX + 415, y, size: 11, font: fontBold, color: COLOR_DARK });
+    page.drawText(grossFormatted, { x: marginX + 418, y, size: 11, font: fontBold, color: COLOR_DARK });
     y -= 22;
 
     page.drawText('Gemäß § 19 UStG wird keine Umsatzsteuer berechnet (Kleinunternehmerregelung).', {
@@ -235,7 +268,6 @@ async function generateInvoicePdf({
 
   y -= 32;
 
-  // Zahlungshinweis
   page.drawRectangle({
     x: marginX,
     y: y - 34,
@@ -264,7 +296,6 @@ async function generateInvoicePdf({
     color: COLOR_MUTED,
   });
 
-  // Fußzeile unten
   const footerY = 62;
   page.drawRectangle({
     x: marginX,

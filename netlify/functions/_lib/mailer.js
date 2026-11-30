@@ -35,22 +35,19 @@ function escapeHtml(str) {
 }
 
 /**
- * Versendet die Bestätigungs-E-Mail inkl. Gutschein-PDF, Kaufbeleg-PDF und
- * gesetzlicher Widerrufsbelehrung (dauerhafter Datenträger gem. § 312f BGB)
- * an den Käufer sowie eine kurze Verkaufs-Benachrichtigung an info@hall-escape.de.
+ * Versendet die Bestätigungs-E-Mail inkl. 1 bis 5 einzelnen Gutschein-PDFs,
+ * dem gemeinsamen Kaufbeleg-PDF und der gesetzlichen Widerrufsbelehrung
+ * an den Käufer sowie eine Verkaufs-Info an info@hall-escape.de.
  */
 async function sendVoucherEmails({
   buyerEmail,
   buyerName,
-  voucherCode,
+  vouchers = [],
   issuedDate,
   expiryDate,
-  recipientName,
-  senderName,
   amountFormatted,
   receiptNumber,
   downloadUrl,
-  voucherPdfBuffer,
   invoicePdfBuffer,
 }) {
   if (!isSmtpConfigured()) {
@@ -61,29 +58,66 @@ async function sendVoucherEmails({
   const fromAddress = process.env.MAIL_FROM || `Hall Escape <${process.env.SMTP_USER.trim()}>`;
   const notifyTo = (process.env.MAIL_NOTIFY_TO || process.env.SMTP_USER || '').trim();
 
+  const isMulti = vouchers.length > 1;
   const greetingName = buyerName ? `Hallo ${buyerName},` : 'Hallo,';
   const greetingNameHtml = buyerName ? `Hallo ${escapeHtml(buyerName)},` : 'Hallo,';
+
+  const codesSummary = vouchers.map((v) => v.voucherCode).join(', ');
+  const subject = isMulti
+    ? `Deine ${vouchers.length} Hall Escape Gutscheine (${codesSummary})`
+    : `Dein Hall Escape Gutschein (${codesSummary})`;
+
+  const voucherLinesText = vouchers
+    .map((v, i) => {
+      const details = [
+        v.recipientName ? `Für: ${v.recipientName}` : '',
+        v.senderName ? `Von: ${v.senderName}` : '',
+      ]
+        .filter(Boolean)
+        .join(' | ');
+      return `${isMulti ? `Gutschein #${i + 1}: ` : 'Gutscheinnummer: '}${v.voucherCode}${details ? ` (${details})` : ''}`;
+    })
+    .join('\n');
+
+  const voucherRowsHtml = vouchers
+    .map((v, i) => {
+      const subInfo = [
+        v.recipientName ? `Für: ${escapeHtml(v.recipientName)}` : '',
+        v.senderName ? `Von: ${escapeHtml(v.senderName)}` : '',
+      ]
+        .filter(Boolean)
+        .join(' · ');
+
+      return `<tr>
+        <td style="padding:6px 0;color:#64748b;vertical-align:top;">${isMulti ? `Gutschein #${i + 1}:` : 'Gutscheinnummer:'}</td>
+        <td style="padding:6px 0;">
+          <span style="font-weight:700;font-family:monospace;font-size:15px;color:#0f172a;">${escapeHtml(v.voucherCode)}</span>
+          ${subInfo ? `<div style="font-size:12px;color:#475569;margin-top:2px;">${subInfo}</div>` : ''}
+        </td>
+      </tr>`;
+    })
+    .join('');
 
   const textBody = `${greetingName}
 
 vielen Dank für deinen Gutscheinkauf bei Hall Escape!
 
 Im Anhang dieser E-Mail findest du:
-1. Deinen druckfertigen Gutschein als PDF (Gutscheinnummer: ${voucherCode})
+1. ${isMulti ? `Deine ${vouchers.length} druckfertigen Gutscheine jeweils als einzelnes DIN-A4-PDF` : 'Deinen druckfertigen Gutschein als DIN-A4-PDF'}
 2. Deinen Kaufbeleg / deine Rechnung (${receiptNumber})
 
-ZUSAMMENFASSUNG DEINES GUTSCHEINS
+ZUSAMMENFASSUNG DEINER BESTELLUNG
 --------------------------------------------------
-Gutscheinnummer: ${voucherCode}
+${voucherLinesText}
 Ausgestellt am:  ${issuedDate}
 Gültig bis:      ${expiryDate}
-${recipientName ? `Für:             ${recipientName}\n` : ''}${senderName ? `Von:             ${senderName}\n` : ''}Betrag:          ${amountFormatted} (bezahlt)
+Gesamtbetrag:    ${amountFormatted} (bezahlt)
 
 Direkt-Download im Browser:
 ${downloadUrl}
 
-SO WIRD DER GUTSCHEIN EINGELÖST
-Der oder die Beschenkte kann den Wunschtermin ganz einfach über das Buchungsformular auf https://hall-escape.de/#anfrage oder direkt per WhatsApp unter +49 15565 956297 mit Angabe der Gutscheinnummer ${voucherCode} anfragen.
+SO WIRD EIN GUTSCHEIN EINGELÖST
+Der oder die Beschenkte kann den Wunschtermin ganz einfach über das Buchungsformular auf https://hall-escape.de/#anfrage (oder per Scan des QR-Codes auf dem Gutschein) bzw. direkt per WhatsApp unter +49 15565 956297 mit Angabe der jeweiligen Gutscheinnummer anfragen.
 
 Herzliche Grüße aus Schwäbisch Hall
 Franz Bühler – Hall Escape
@@ -103,7 +137,7 @@ Um Ihr Widerrufsrecht auszuüben, müssen Sie uns (Franz Bühler, Hall Escape, F
 Zur Wahrung der Widerrufsfrist reicht es aus, dass Sie die Mitteilung über die Ausübung des Widerrufsrechts vor Ablauf der Widerrufsfrist absenden.
 
 Folgen des Widerrufs:
-Wenn Sie diesen Vertrag widerrufen, haben wir Ihnen alle Zahlungen, die wir von Ihnen erhalten haben, unverzüglich und spätestens binnen vierzehn Tagen ab dem Tag zurückzuzahlen, an dem die Mitteilung über Ihren Widerruf dieses Vertrags bei uns eingegangen ist. Für diese Rückzahlung verwenden wir dasselbe Zahlungsmittel, das Sie bei der ursprünglichen Transaktion eingesetzt haben, es sei denn, mit Ihnen wurde ausdrücklich etwas anderes vereinbart; in keinem Fall werden Ihnen wegen dieser Rückzahlung Entgelte berechnet. Nach erfolgtem Widerruf verliert die ausgestellte Gutscheinnummer ihre Gültigkeit.
+Wenn Sie diesen Vertrag widerrufen, haben wir Ihnen alle Zahlungen, die wir von Ihnen erhalten haben, unverzüglich und spätestens binnen vierzehn Tagen ab dem Tag zurückzuzahlen, an dem die Mitteilung über Ihren Widerruf dieses Vertrags bei uns eingegangen ist. Für diese Rückzahlung verwenden wir dasselbe Zahlungsmittel, das Sie bei der ursprünglichen Transaktion eingesetzt haben, es sei denn, mit Ihnen wurde ausdrücklich etwas anderes vereinbart; in keinem Fall werden Ihnen wegen dieser Rückzahlung Entgelte berechnet. Nach erfolgtem Widerruf verliert die betreffende Gutscheinnummer ihre Gültigkeit.
 
 Vollständige AGB & Muster-Widerrufsformular: https://hall-escape.de/agb.html
 `;
@@ -120,36 +154,29 @@ Vollständige AGB & Muster-Widerrufsformular: https://hall-escape.de/agb.html
     <div style="padding:32px;">
       <p style="margin:0 0 16px;font-size:16px;font-weight:600;color:#0f172a;">${greetingNameHtml}</p>
       <p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#334155;">
-        vielen Dank für deinen Gutscheinkauf! Dein personalisierter <strong>Hall Escape Gutschein</strong> sowie dein <strong>Kaufbeleg</strong> hängen druckfertig als PDF-Dateien an dieser E-Mail.
+        vielen Dank für deinen Einkauf! ${
+          isMulti
+            ? `Deine <strong>${vouchers.length} personalisierten Hall Escape Gutscheine</strong> (praktisch als separate PDF-Dateien zum einzelnen Ausdrucken oder Weiterleiten)`
+            : 'Dein personalisierter <strong>Hall Escape Gutschein</strong>'
+        } sowie dein <strong>Kaufbeleg</strong> hängen druckfertig an dieser E-Mail.
       </p>
 
       <div style="background:#fefce8;border:1px solid #fde68a;border-radius:12px;padding:20px;margin:24px 0;">
-        <div style="font-size:12px;text-transform:uppercase;letter-spacing:0.06em;color:#b45309;font-weight:700;margin-bottom:8px;">Dein Gutschein im Überblick</div>
+        <div style="font-size:12px;text-transform:uppercase;letter-spacing:0.06em;color:#b45309;font-weight:700;margin-bottom:8px;">
+          ${isMulti ? `Deine ${vouchers.length} Gutscheine im Überblick` : 'Dein Gutschein im Überblick'}
+        </div>
         <table style="width:100%;border-collapse:collapse;font-size:14px;color:#1e293b;">
+          ${voucherRowsHtml}
           <tr>
-            <td style="padding:5px 0;color:#64748b;">Gutscheinnummer:</td>
-            <td style="padding:5px 0;font-weight:700;font-family:monospace;font-size:15px;">${escapeHtml(voucherCode)}</td>
-          </tr>
-          <tr>
-            <td style="padding:5px 0;color:#64748b;">Ausgestellt am:</td>
-            <td style="padding:5px 0;">${escapeHtml(issuedDate)}</td>
+            <td style="padding:6px 0;color:#64748b;border-top:1px solid #fde68a;">Ausgestellt am:</td>
+            <td style="padding:6px 0;border-top:1px solid #fde68a;">${escapeHtml(issuedDate)}</td>
           </tr>
           <tr>
             <td style="padding:5px 0;color:#64748b;">Gültig bis:</td>
             <td style="padding:5px 0;">${escapeHtml(expiryDate)}</td>
           </tr>
-          ${
-            recipientName
-              ? `<tr><td style="padding:5px 0;color:#64748b;">Für:</td><td style="padding:5px 0;">${escapeHtml(recipientName)}</td></tr>`
-              : ''
-          }
-          ${
-            senderName
-              ? `<tr><td style="padding:5px 0;color:#64748b;">Von:</td><td style="padding:5px 0;">${escapeHtml(senderName)}</td></tr>`
-              : ''
-          }
           <tr>
-            <td style="padding:5px 0;color:#64748b;">Betrag:</td>
+            <td style="padding:5px 0;color:#64748b;">Gesamtbetrag:</td>
             <td style="padding:5px 0;font-weight:600;">${escapeHtml(amountFormatted)} (bezahlt)</td>
           </tr>
         </table>
@@ -157,13 +184,13 @@ Vollständige AGB & Muster-Widerrufsformular: https://hall-escape.de/agb.html
 
       <div style="text-align:center;margin:28px 0;">
         <a href="${escapeHtml(downloadUrl)}" style="display:inline-block;background:#f59e0b;color:#0f172a;font-weight:700;font-size:15px;text-decoration:none;padding:14px 26px;border-radius:10px;">
-          Gutschein-PDF zusätzlich online öffnen
+          ${isMulti ? 'Gutscheine zusätzlich online öffnen' : 'Gutschein-PDF zusätzlich online öffnen'}
         </a>
       </div>
 
-      <h3 style="font-size:15px;color:#0f172a;margin:24px 0 8px;">So wird der Gutschein eingelöst</h3>
+      <h3 style="font-size:15px;color:#0f172a;margin:24px 0 8px;">So wird ein Gutschein eingelöst</h3>
       <p style="margin:0 0 20px;font-size:14px;line-height:1.6;color:#475569;">
-        Der Wunschtermin kann jederzeit über das Formular auf <a href="https://hall-escape.de/#anfrage" style="color:#d97706;font-weight:600;">hall-escape.de</a> oder direkt per WhatsApp unter <strong>+49 15565 956297</strong> unter Angabe der Gutscheinnummer <strong>${escapeHtml(voucherCode)}</strong> angefragt werden.
+        Einfach den QR-Code unten rechts auf dem Gutschein scannen oder auf <a href="https://hall-escape.de/#anfrage" style="color:#d97706;font-weight:600;">hall-escape.de</a> bzw. per WhatsApp unter <strong>+49 15565 956297</strong> mit der jeweiligen Gutscheinnummer den Wunschtermin anfragen.
       </p>
 
       <p style="margin:24px 0 0;font-size:14px;line-height:1.6;color:#334155;">
@@ -173,20 +200,20 @@ Vollständige AGB & Muster-Widerrufsformular: https://hall-escape.de/agb.html
     </div>
 
     <div style="background:#f1f5f9;padding:24px 32px;font-size:12px;line-height:1.55;color:#64748b;border-top:1px solid #e2e8f0;">
-      <p style="margin:0 0 10px;"><strong>Widerrufsbelehrung (für Verbraucher):</strong> Sie haben das Recht, binnen 14 Tagen ohne Angabe von Gründen diesen Vertrag zu widerrufen. Die Frist beträgt 14 Tage ab Vertragsschluss. Um Ihr Widerrufsrecht auszuüben, informieren Sie uns (Franz Bühler, Hall Escape, Friedrichstraße 19, 74523 Schwäbisch Hall, E-Mail: info@hall-escape.de, Tel.: +49 15565 956297) mittels eindeutiger Erklärung (z. B. per E-Mail) über Ihren Entschluss. Im Falle eines wirksamen Widerrufs erstatten wir alle Zahlungen binnen 14 Tagen über dasselbe Zahlungsmittel; die ausgestellte Gutscheinnummer wird damit ungültig. Details &amp; Muster-Widerrufsformular unter <a href="https://hall-escape.de/agb.html" style="color:#475569;">hall-escape.de/agb.html</a>.</p>
+      <p style="margin:0 0 10px;"><strong>Widerrufsbelehrung (für Verbraucher):</strong> Sie haben das Recht, binnen 14 Tagen ohne Angabe von Gründen diesen Vertrag zu widerrufen. Die Frist beträgt 14 Tage ab Vertragsschluss. Um Ihr Widerrufsrecht auszuüben, informieren Sie uns (Franz Bühler, Hall Escape, Friedrichstraße 19, 74523 Schwäbisch Hall, E-Mail: info@hall-escape.de, Tel.: +49 15565 956297) mittels eindeutiger Erklärung (z. B. per E-Mail) über Ihren Entschluss. Im Falle eines wirksamen Widerrufs erstatten wir alle Zahlungen binnen 14 Tagen über dasselbe Zahlungsmittel; die ausgestellten Gutscheinnummern werden damit ungültig. Details &amp; Muster-Widerrufsformular unter <a href="https://hall-escape.de/agb.html" style="color:#475569;">hall-escape.de/agb.html</a>.</p>
       <p style="margin:0;">Hall Escape · Friedrichstraße 19 · 74523 Schwäbisch Hall · <a href="https://hall-escape.de/impressum.html" style="color:#475569;">Impressum</a> · <a href="https://hall-escape.de/datenschutz.html" style="color:#475569;">Datenschutz</a></p>
     </div>
   </div>
 </body>
 </html>`;
 
-  const attachments = [
-    {
-      filename: `Hall-Escape-Gutschein-${voucherCode}.pdf`,
-      content: voucherPdfBuffer,
+  const attachments = vouchers
+    .filter((v) => v.pdfBuffer)
+    .map((v) => ({
+      filename: `Hall-Escape-Gutschein-${v.voucherCode}.pdf`,
+      content: v.pdfBuffer,
       contentType: 'application/pdf',
-    },
-  ];
+    }));
 
   if (invoicePdfBuffer) {
     attachments.push({
@@ -196,25 +223,23 @@ Vollständige AGB & Muster-Widerrufsformular: https://hall-escape.de/agb.html
     });
   }
 
-  // 1. E-Mail an den Käufer senden
   await transporter.sendMail({
     from: fromAddress,
     to: buyerEmail,
     replyTo: 'info@hall-escape.de',
-    subject: `Dein Hall Escape Gutschein (${voucherCode})`,
+    subject,
     text: textBody,
     html: htmlBody,
     attachments,
   });
 
-  // 2. Interne Info-Mail an dich senden (Fehler hier soll Kunden-Erfolg nicht blockieren)
   if (notifyTo && notifyTo.toLowerCase() !== buyerEmail.toLowerCase()) {
     try {
       await transporter.sendMail({
         from: fromAddress,
         to: notifyTo,
-        subject: `[Verkauf] Neuer Gutschein ${voucherCode} (${amountFormatted})`,
-        text: `Neuer Hall Escape Gutschein verkauft!\n\nGutscheinnummer: ${voucherCode}\nBelegnummer:     ${receiptNumber}\nAusgestellt am:  ${issuedDate}\nGültig bis:      ${expiryDate}\nKäufer:          ${buyerName || '—'} (${buyerEmail})\nFür:             ${recipientName || '—'}\nVon:             ${senderName || '—'}\nBetrag:          ${amountFormatted}\n\nDer Gutschein wurde in Google Sheets eingetragen und per E-Mail an den Kunden verschickt.`,
+        subject: `[Verkauf] ${vouchers.length}x Gutschein (${amountFormatted}) – ${codesSummary}`,
+        text: `Neue Gutschein-Bestellung (${vouchers.length} Stück)!\n\n${voucherLinesText}\nBelegnummer:     ${receiptNumber}\nAusgestellt am:  ${issuedDate}\nGültig bis:      ${expiryDate}\nKäufer:          ${buyerName || '—'} (${buyerEmail})\nGesamtbetrag:    ${amountFormatted}\n\nAlle Gutscheine wurden in Google Sheets eingetragen und per E-Mail an den Kunden verschickt.`,
         attachments,
       });
     } catch (adminErr) {

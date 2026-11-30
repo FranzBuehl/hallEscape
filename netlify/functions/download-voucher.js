@@ -3,8 +3,9 @@ const {
   isValidVoucherCodeFormat,
   formatGermanDate,
   calculateExpiryDateString,
+  parseVouchersFromMetadata,
 } = require('./_lib/voucher-code');
-const { generateVoucherPdf } = require('./_lib/voucher-pdf');
+const { generateVoucherPdf, generateMultiVoucherPdf } = require('./_lib/voucher-pdf');
 
 const JSON_HEADERS = {
   'Content-Type': 'application/json; charset=utf-8',
@@ -31,6 +32,7 @@ exports.handler = async (event) => {
   const params = event.queryStringParameters || {};
   const sessionId = (params.session_id || '').trim();
   const wantJson = params.format === 'json';
+  const requestedIndex = params.index !== undefined && params.index !== '' ? parseInt(params.index, 10) : null;
 
   if (!/^cs_(test|live)_[a-zA-Z0-9]+$/.test(sessionId) || sessionId.length > 200) {
     return {
@@ -55,33 +57,36 @@ exports.handler = async (event) => {
       };
     }
 
-    // Prüfen, ob die Zahlung inzwischen erstattet / widerrufen wurde
+    // Prüfen, ob die Bestellung vollständig erstattet / widerrufen wurde
     const latestCharge =
       session.payment_intent && typeof session.payment_intent === 'object'
         ? session.payment_intent.latest_charge
         : null;
-    const isRefunded = Boolean(
+    const isFullRefund = Boolean(
       latestCharge &&
       typeof latestCharge === 'object' &&
-      (latestCharge.refunded || latestCharge.amount_refunded > 0)
+      (latestCharge.refunded ||
+        (latestCharge.amount > 0 && latestCharge.amount_refunded >= latestCharge.amount))
     );
 
-    if (isRefunded) {
+    if (isFullRefund) {
       return {
         statusCode: 410,
         headers: JSON_HEADERS,
         body: JSON.stringify({
           paid: false,
           refunded: true,
-          error: 'Dieser Gutschein wurde erstattet bzw. widerrufen und ist nicht mehr gültig.',
+          error: 'Diese Bestellung wurde erstattet bzw. widerrufen – die Gutscheine sind nicht mehr gültig.',
         }),
       };
     }
 
     const isPaid = session.payment_status === 'paid';
-    const voucherCode = session.metadata?.voucher_code || '';
+    const vouchers = parseVouchersFromMetadata(session.metadata || {});
+    const allCodesValid =
+      vouchers.length > 0 && vouchers.every((v) => isValidVoucherCodeFormat(v.voucherCode));
 
-    if (!isPaid || !isValidVoucherCodeFormat(voucherCode)) {
+    if (!isPaid || !allCodesValid) {
       if (wantJson) {
         return {
           statusCode: 200,
@@ -90,7 +95,7 @@ exports.handler = async (event) => {
             paid: false,
             paymentStatus: session.payment_status,
             message:
-              'Deine Zahlung wird noch verarbeitet. Sobald sie bestätigt ist, erhältst du deinen Gutschein automatisch per E-Mail.',
+              'Deine Zahlung wird noch verarbeitet. Sobald sie bestätigt ist, erhältst du deine Gutscheine automatisch per E-Mail.',
           }),
         };
       }
@@ -99,7 +104,7 @@ exports.handler = async (event) => {
         statusCode: 402,
         headers: JSON_HEADERS,
         body: JSON.stringify({
-          error: 'Die Zahlung für diesen Gutschein ist noch nicht abgeschlossen.',
+          error: 'Die Zahlung für diese Bestellung ist noch nicht abgeschlossen.',
         }),
       };
     }
@@ -107,8 +112,6 @@ exports.handler = async (event) => {
     const issueDateObj = session.created ? new Date(session.created * 1000) : new Date();
     const issuedDate = formatGermanDate(issueDateObj);
     const expiryDate = calculateExpiryDateString(issueDateObj);
-    const recipientName = session.metadata?.recipient_name || '';
-    const senderName = session.metadata?.sender_name || '';
     const customerEmail = session.customer_details?.email || '';
 
     if (wantJson) {
@@ -117,32 +120,69 @@ exports.handler = async (event) => {
         headers: JSON_HEADERS,
         body: JSON.stringify({
           paid: true,
-          voucherCode,
+          quantity: vouchers.length,
+          voucherCode: vouchers[0].voucherCode,
+          vouchers,
           issuedDate,
           expiryDate,
-          recipientName,
-          senderName,
           customerEmail,
         }),
       };
     }
 
-    const pdfBuffer = await generateVoucherPdf({
-      voucherCode,
-      issuedDate: issueDateObj,
-      recipientName,
-      senderName,
-    });
+    // Einzelnen Gutschein per ?index=0..4 herunterladen
+    if (requestedIndex !== null) {
+      if (Number.isNaN(requestedIndex) || requestedIndex < 0 || requestedIndex >= vouchers.length) {
+        return {
+          statusCode: 400,
+          headers: JSON_HEADERS,
+          body: JSON.stringify({ error: 'Ungültiger Gutschein-Index.' }),
+        };
+      }
+      const target = vouchers[requestedIndex];
+      const singlePdf = await generateVoucherPdf({
+        voucherCode: target.voucherCode,
+        issuedDate: issueDateObj,
+        recipientName: target.recipientName,
+        senderName: target.senderName,
+      });
+
+      return {
+        statusCode: 200,
+        isBase64Encoded: true,
+        headers: {
+          'Content-Type': 'application/pdf',
+          'Content-Disposition': `attachment; filename="Hall-Escape-Gutschein-${target.voucherCode}.pdf"`,
+          'Cache-Control': 'private, no-store',
+        },
+        body: singlePdf.toString('base64'),
+      };
+    }
+
+    // Alle Gutscheine der Bestellung in einem druckfertigen PDF herunterladen
+    const combinedPdf = await generateMultiVoucherPdf(
+      vouchers.map((v) => ({
+        voucherCode: v.voucherCode,
+        issuedDate: issueDateObj,
+        recipientName: v.recipientName,
+        senderName: v.senderName,
+      }))
+    );
+
+    const filename =
+      vouchers.length === 1
+        ? `Hall-Escape-Gutschein-${vouchers[0].voucherCode}.pdf`
+        : `Hall-Escape-Gutscheine-${vouchers.length}x.pdf`;
 
     return {
       statusCode: 200,
       isBase64Encoded: true,
       headers: {
         'Content-Type': 'application/pdf',
-        'Content-Disposition': `attachment; filename="Hall-Escape-Gutschein-${voucherCode}.pdf"`,
+        'Content-Disposition': `attachment; filename="${filename}"`,
         'Cache-Control': 'private, no-store',
       },
-      body: pdfBuffer.toString('base64'),
+      body: combinedPdf.toString('base64'),
     };
   } catch (err) {
     console.error('[download-voucher] Fehler:', err.message);
