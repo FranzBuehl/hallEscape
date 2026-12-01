@@ -66,7 +66,24 @@ function normalizePrivateKey(raw) {
     } catch (_) {}
   }
   key = cleanQuotes(key);
-  return key.replace(/\\n/g, '\n').replace(/\r\n/g, '\n').trim();
+  key = key.replace(/\\n/g, '\n').replace(/\r\n/g, '\n').trim();
+
+  // Rekonstruiert ein sauberes 64-Zeichen-PEM-Format – selbst wenn das einzeilige
+  // Netlify-Eingabefeld alle Zeilenumbrüche entfernt oder durch Leerzeichen ersetzt hat!
+  const isRsa = /BEGIN\s+RSA\s+PRIVATE\s+KEY/i.test(key);
+  const tag = isRsa ? 'RSA PRIVATE KEY' : 'PRIVATE KEY';
+
+  const base64Body = key
+    .replace(/-----BEGIN\s+(?:RSA\s+)?PRIVATE\s+KEY-----/gi, '')
+    .replace(/-----END\s+(?:RSA\s+)?PRIVATE\s+KEY-----/gi, '')
+    .replace(/\s+/g, '');
+
+  if (!base64Body) {
+    throw new Error('GOOGLE_PRIVATE_KEY ist leer.');
+  }
+
+  const lines = base64Body.match(/.{1,64}/g).join('\n');
+  return `-----BEGIN ${tag}-----\n${lines}\n-----END ${tag}-----\n`;
 }
 
 function normalizeClientEmail(raw) {
@@ -99,10 +116,17 @@ async function getGoogleAccessToken() {
   };
 
   const unsignedToken = `${base64UrlEncode(JSON.stringify(header))}.${base64UrlEncode(JSON.stringify(payload))}`;
-  const signer = crypto.createSign('RSA-SHA256');
-  signer.update(unsignedToken);
-  signer.end();
-  const signature = signer.sign(privateKey);
+  let signature;
+  try {
+    const signer = crypto.createSign('RSA-SHA256');
+    signer.update(unsignedToken);
+    signer.end();
+    signature = signer.sign(privateKey);
+  } catch (signErr) {
+    throw new Error(
+      `GOOGLE_PRIVATE_KEY konnte nicht gelesen werden (${signErr.message}). Bitte prüfe in Netlify, dass der vollständige Wert von "private_key" aus der Google-JSON-Datei eingetragen ist.`
+    );
+  }
   const jwt = `${unsignedToken}.${base64UrlEncode(signature)}`;
 
   const res = await fetch('https://oauth2.googleapis.com/token', {
