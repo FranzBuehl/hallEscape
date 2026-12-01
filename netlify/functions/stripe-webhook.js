@@ -273,7 +273,10 @@ exports.handler = async (event) => {
     return {
       statusCode: 500,
       headers: JSON_HEADERS,
-      body: JSON.stringify({ error: 'Interner Verarbeitungsfehler.' }),
+      body: JSON.stringify({
+        error: 'Interner Verarbeitungsfehler.',
+        detail: err.message || String(err),
+      }),
     };
   }
 };
