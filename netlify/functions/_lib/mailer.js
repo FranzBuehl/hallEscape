@@ -8,20 +8,24 @@ function isSmtpConfigured() {
   );
 }
 
+function cleanEnv(val) {
+  return String(val || '').trim().replace(/^["']|["']$/g, '');
+}
+
 function createTransporter() {
-  const port = parseInt(process.env.SMTP_PORT || '465', 10);
+  const port = parseInt(cleanEnv(process.env.SMTP_PORT) || '465', 10);
   const secure =
     process.env.SMTP_SECURE !== undefined
-      ? process.env.SMTP_SECURE.toLowerCase() === 'true'
+      ? cleanEnv(process.env.SMTP_SECURE).toLowerCase() === 'true'
       : port === 465;
 
   return nodemailer.createTransport({
-    host: process.env.SMTP_HOST.trim(),
+    host: cleanEnv(process.env.SMTP_HOST),
     port,
     secure,
     auth: {
-      user: process.env.SMTP_USER.trim(),
-      pass: process.env.SMTP_PASS,
+      user: cleanEnv(process.env.SMTP_USER),
+      pass: String(process.env.SMTP_PASS || '').replace(/^["']|["']$/g, ''),
     },
   });
 }
@@ -55,8 +59,9 @@ async function sendVoucherEmails({
   }
 
   const transporter = createTransporter();
-  const fromAddress = process.env.MAIL_FROM || `Hall Escape <${process.env.SMTP_USER.trim()}>`;
-  const notifyTo = (process.env.MAIL_NOTIFY_TO || process.env.SMTP_USER || '').trim();
+  const cleanUser = cleanEnv(process.env.SMTP_USER);
+  const fromAddress = cleanEnv(process.env.MAIL_FROM) || `Hall Escape <${cleanUser}>`;
+  const notifyTo = cleanEnv(process.env.MAIL_NOTIFY_TO || cleanUser);
 
   const isMulti = vouchers.length > 1;
   const greetingName = buyerName ? `Hallo ${buyerName},` : 'Hallo,';

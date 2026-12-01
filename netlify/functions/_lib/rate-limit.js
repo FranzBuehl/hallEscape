@@ -1,12 +1,10 @@
 const crypto = require('crypto');
-const { connectLambda, getStore } = require('@netlify/blobs');
 
 const MAX_FAILED_ATTEMPTS = 5;
 const WINDOW_MS = 15 * 60 * 1000; // 15 Minuten Beobachtungsfenster
 const LOCKOUT_MS = 15 * 60 * 1000; // 15 Minuten Sperrdauer nach 5 Fehlversuchen
-const STORE_NAME = 'hall-escape-auth-ratelimit';
 
-// In-Memory-Fallback (für lokale Tests & als schneller Zweitspeicher pro Instanz)
+// Reiner CommonJS In-Memory-Speicher (ohne externe ESM-Pakete)
 const memoryStore = new Map();
 
 function getHeaderCaseInsensitive(headers = {}, targetName) {
@@ -19,7 +17,6 @@ function getHeaderCaseInsensitive(headers = {}, targetName) {
 
 /**
  * Erzeugt einen datenschutzkonformen (SHA-256 gehashten) Schlüssel aus der Client-IP.
- * Bevorzugt Netlifys nicht fälschbaren Edge-Header `x-nf-client-connection-ip`.
  */
 function getClientKey(event = {}) {
   const headers = event.headers || {};
@@ -38,68 +35,22 @@ function getClientKey(event = {}) {
   return `ip_${hash}`;
 }
 
-function tryGetBlobStore(event) {
-  if (!event || !event.blobs) return null;
-  try {
-    connectLambda(event);
-    return getStore(STORE_NAME);
-  } catch {
-    return null;
-  }
-}
-
-async function readRecord(event, key) {
-  const blobStore = tryGetBlobStore(event);
-  if (blobStore) {
-    try {
-      const data = await blobStore.get(key, { type: 'json' });
-      if (data && typeof data === 'object') return data;
-    } catch (_) {
-      // Fallback auf memoryStore
+function cleanupMemoryStore() {
+  if (memoryStore.size <= 500) return;
+  const now = Date.now();
+  for (const [k, v] of memoryStore.entries()) {
+    const expiredLock = v.lockedUntil && now > v.lockedUntil;
+    const expiredWindow = v.firstAttemptAt && now - v.firstAttemptAt > WINDOW_MS * 2;
+    if (expiredLock || expiredWindow) {
+      memoryStore.delete(k);
     }
   }
-  return memoryStore.get(key) || null;
 }
 
-async function writeRecord(event, key, record) {
-  memoryStore.set(key, record);
-  // Veraltete Einträge im In-Memory-Speicher gelegentlich aufräumen
-  if (memoryStore.size > 500) {
-    const now = Date.now();
-    for (const [k, v] of memoryStore.entries()) {
-      const expiredLock = v.lockedUntil && now > v.lockedUntil;
-      const expiredWindow = v.firstAttemptAt && now - v.firstAttemptAt > WINDOW_MS * 2;
-      if (expiredLock || expiredWindow) {
-        memoryStore.delete(k);
-      }
-    }
-  }
-
-  const blobStore = tryGetBlobStore(event);
-  if (blobStore) {
-    try {
-      await blobStore.setJSON(key, record);
-    } catch (_) {}
-  }
-}
-
-async function deleteRecord(event, key) {
-  memoryStore.delete(key);
-  const blobStore = tryGetBlobStore(event);
-  if (blobStore) {
-    try {
-      await blobStore.delete(key);
-    } catch (_) {}
-  }
-}
-
-/**
- * Prüft vor der Passwortkontrolle, ob die IP aktuell wegen zu vieler Fehlversuche gesperrt ist.
- */
 async function checkLockout(event) {
   const key = getClientKey(event);
   const now = Date.now();
-  const record = await readRecord(event, key);
+  const record = memoryStore.get(key) || null;
 
   if (!record) {
     return { locked: false, attempts: 0, retryAfterSeconds: 0 };
@@ -113,12 +64,11 @@ async function checkLockout(event) {
     };
   }
 
-  // Sperre oder Zeitfenster ist abgelaufen -> zurücksetzen
   if (
     (record.lockedUntil && now >= record.lockedUntil) ||
     (record.firstAttemptAt && now - record.firstAttemptAt > WINDOW_MS)
   ) {
-    await deleteRecord(event, key);
+    memoryStore.delete(key);
     return { locked: false, attempts: 0, retryAfterSeconds: 0 };
   }
 
@@ -129,14 +79,10 @@ async function checkLockout(event) {
   };
 }
 
-/**
- * Registriert einen fehlgeschlagenen Anmeldeversuch und aktiviert ab dem 5. Fehlversuch
- * automatisch die 15-minütige Sperre.
- */
 async function recordFailedAttempt(event) {
   const key = getClientKey(event);
   const now = Date.now();
-  const existing = await readRecord(event, key);
+  const existing = memoryStore.get(key) || null;
 
   let attempts = 1;
   let firstAttemptAt = now;
@@ -154,7 +100,8 @@ async function recordFailedAttempt(event) {
   const isNowLocked = attempts >= MAX_FAILED_ATTEMPTS;
   const lockedUntil = isNowLocked ? now + LOCKOUT_MS : null;
 
-  await writeRecord(event, key, {
+  cleanupMemoryStore();
+  memoryStore.set(key, {
     attempts,
     firstAttemptAt,
     lockedUntil,
@@ -168,12 +115,9 @@ async function recordFailedAttempt(event) {
   };
 }
 
-/**
- * Löscht gespeicherte Fehlversuche nach erfolgreicher Authentifizierung.
- */
 async function clearFailedAttempts(event) {
   const key = getClientKey(event);
-  await deleteRecord(event, key);
+  memoryStore.delete(key);
 }
 
 module.exports = {

@@ -50,14 +50,43 @@ function base64UrlEncode(input) {
     .replace(/\//g, '_');
 }
 
+let resolvedTabNameCache = null;
+
+function cleanQuotes(val) {
+  return String(val || '').trim().replace(/^["']/, '').replace(/["'],?$/, '').trim();
+}
+
+function normalizePrivateKey(raw) {
+  let key = String(raw || '').trim();
+  // Falls versehentlich die komplette JSON-Datei des Service-Accounts eingefügt wurde:
+  if (key.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(key);
+      if (parsed.private_key) key = parsed.private_key;
+    } catch (_) {}
+  }
+  key = cleanQuotes(key);
+  return key.replace(/\\n/g, '\n').replace(/\r\n/g, '\n').trim();
+}
+
+function normalizeClientEmail(raw) {
+  let val = String(raw || '').trim();
+  if (val.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(val);
+      if (parsed.client_email) val = parsed.client_email;
+    } catch (_) {}
+  }
+  return cleanQuotes(val);
+}
+
 /**
  * Erzeugt ein kurzlebiges OAuth2 Access Token für die Google Sheets API v4
  * rein mit Node.js Bordmitteln (crypto + fetch).
  */
 async function getGoogleAccessToken() {
-  const clientEmail = process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL.trim();
-  // Zeilenumbrüche im Private Key normalisieren (Netlify speichert \n teils escaped)
-  const privateKey = process.env.GOOGLE_PRIVATE_KEY.replace(/\\n/g, '\n');
+  const clientEmail = normalizeClientEmail(process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL);
+  const privateKey = normalizePrivateKey(process.env.GOOGLE_PRIVATE_KEY);
 
   const now = Math.floor(Date.now() / 1000);
   const header = { alg: 'RS256', typ: 'JWT' };
@@ -95,22 +124,48 @@ async function getGoogleAccessToken() {
 }
 
 function getSheetConfig() {
-  const spreadsheetId = process.env.GOOGLE_SHEETS_ID.trim();
-  const tabName = (process.env.GOOGLE_SHEETS_TAB || 'Gutscheine').trim();
+  let rawId = cleanQuotes(process.env.GOOGLE_SHEETS_ID);
+  const urlMatch = rawId.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
+  const spreadsheetId = urlMatch ? urlMatch[1] : rawId;
+
+  const configuredTab = cleanQuotes(process.env.GOOGLE_SHEETS_TAB) || 'Gutscheine';
+  const tabName = resolvedTabNameCache || configuredTab;
   return { spreadsheetId, tabName };
 }
 
 /**
  * Liest alle vorhandenen Zeilen aus dem Tabellenblatt.
+ * Falls das Tabellenblatt noch "Tabellenblatt1" oder "Sheet1" statt "Gutscheine" heißt,
+ * wird automatisch das erste vorhandene Blatt der Tabelle ermittelt und verwendet.
  */
 async function readAllRows(accessToken) {
-  const { spreadsheetId, tabName } = getSheetConfig();
-  const range = encodeURIComponent(`${tabName}!A:M`);
-  const url = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${range}`;
+  let { spreadsheetId, tabName } = getSheetConfig();
+  let range = encodeURIComponent(`${tabName}!A:M`);
+  let url = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${range}`;
 
-  const res = await fetch(url, {
+  let res = await fetch(url, {
     headers: { Authorization: `Bearer ${accessToken}` },
   });
+
+  if (res.status === 400 && !resolvedTabNameCache) {
+    const metaRes = await fetch(
+      `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}?fields=sheets.properties.title`,
+      { headers: { Authorization: `Bearer ${accessToken}` } }
+    );
+    if (metaRes.ok) {
+      const meta = await metaRes.json();
+      const firstTitle = meta.sheets?.[0]?.properties?.title;
+      if (firstTitle && firstTitle !== tabName) {
+        resolvedTabNameCache = firstTitle;
+        tabName = firstTitle;
+        range = encodeURIComponent(`${tabName}!A:M`);
+        url = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${range}`;
+        res = await fetch(url, {
+          headers: { Authorization: `Bearer ${accessToken}` },
+        });
+      }
+    }
+  }
 
   if (!res.ok) {
     const errText = await res.text();
@@ -366,8 +421,8 @@ async function markVoucherRefunded({
   }
 
   const accessToken = await getGoogleAccessToken();
-  const { spreadsheetId, tabName } = getSheetConfig();
   const rows = await readAllRows(accessToken);
+  const { spreadsheetId, tabName } = getSheetConfig();
 
   let updatedCount = 0;
 
@@ -604,8 +659,8 @@ async function updateVoucherRedemptionStatus({ voucherCode, action = 'redeem', c
     .toUpperCase();
 
   const accessToken = await getGoogleAccessToken();
-  const { spreadsheetId, tabName } = getSheetConfig();
   const rows = await readAllRows(accessToken);
+  const { spreadsheetId, tabName } = getSheetConfig();
 
   for (let i = 1; i < rows.length; i++) {
     const row = rows[i];

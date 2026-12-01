@@ -343,6 +343,19 @@
         return match ? match[0] : str.toUpperCase();
       }
 
+      async function safeReadJson(res) {
+        const text = await res.text();
+        try {
+          return JSON.parse(text);
+        } catch (_) {
+          throw new Error(
+            'Server-Antwort konnte nicht gelesen werden (HTTP ' +
+              res.status +
+              '). Bitte Seite neu laden oder Netlify Function Logs prüfen.'
+          );
+        }
+      }
+
       // Login prüfen
       authForm.addEventListener('submit', async (e) => {
         e.preventDefault();
@@ -357,7 +370,7 @@
           const res = await fetch('/.netlify/functions/admin-voucher?code=__ping__', {
             headers: { 'x-admin-secret': candidate },
           });
-          const data = await res.json();
+          const data = await safeReadJson(res);
 
           if (res.status === 429 || data.locked) {
             startLockoutCountdown(data.retryAfterSeconds || 900);
@@ -620,7 +633,7 @@
             '/.netlify/functions/admin-voucher?code=' + encodeURIComponent(rawCode),
             { headers: { 'x-admin-secret': secret } }
           );
-          const data = await res.json();
+          const data = await safeReadJson(res);
 
           if (res.status === 401) {
             loadingBox.classList.add('hidden');
@@ -664,7 +677,7 @@
               note: action === 'redeem' ? redeemNoteInput.value.trim() : '',
             }),
           });
-          const data = await res.json();
+          const data = await safeReadJson(res);
 
           if (res.status === 401) {
             showLoggedOutState('Bitte neu anmelden.');
