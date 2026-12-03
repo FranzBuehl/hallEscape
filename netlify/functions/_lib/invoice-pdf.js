@@ -12,6 +12,14 @@ const COLOR_AMBER = rgb(0.847, 0.537, 0.086); // amber-600
 const COLOR_BORDER = rgb(0.886, 0.910, 0.941); // slate-200
 const COLOR_BG_BOX = rgb(0.973, 0.980, 0.988); // slate-50
 
+function fitTextSize(font, text, initialSize, maxWidth, minSize = 6.5) {
+  let size = initialSize;
+  while (size > minSize && font.widthOfTextAtSize(text, size) > maxWidth) {
+    size -= 0.25;
+  }
+  return size;
+}
+
 /**
  * Erstellt einen einseitigen DIN-A4-Kaufbeleg / Rechnung als PDF für 1 bis 5 Gutscheine.
  */
@@ -95,13 +103,23 @@ async function generateInvoicePdf({
   });
 
   const metaX = 355;
-  page.drawText('Beleg- / Rechnungs-Nr.:', { x: metaX, y, size: 9, font: fontRegular, color: COLOR_MUTED });
-  page.drawText(sanitizeTextField(receiptNumber, 32), { x: metaX, y: y - 13, size: 10, font: fontBold, color: COLOR_DARK });
+  const metaMaxWidth = A4_WIDTH - marginX - metaX;
+  const addrMaxWidth = metaX - marginX - 14;
 
-  page.drawText('Ausstellungsdatum:', { x: metaX, y: y - 34, size: 9, font: fontRegular, color: COLOR_MUTED });
+  page.drawText('Beleg- / Rechnungs-Nr.:', { x: metaX, y, size: 8.5, font: fontRegular, color: COLOR_MUTED });
+  const cleanReceipt = sanitizeTextField(receiptNumber, 32);
+  page.drawText(cleanReceipt, {
+    x: metaX,
+    y: y - 13,
+    size: fitTextSize(fontBold, cleanReceipt, 10, metaMaxWidth, 7.5),
+    font: fontBold,
+    color: COLOR_DARK,
+  });
+
+  page.drawText('Ausstellungs- / Leistungsdatum:', { x: metaX, y: y - 34, size: 8.5, font: fontRegular, color: COLOR_MUTED });
   page.drawText(dateStr, { x: metaX, y: y - 47, size: 10, font: fontRegular, color: COLOR_DARK });
 
-  page.drawText('Zahlungsstatus:', { x: metaX, y: y - 68, size: 9, font: fontRegular, color: COLOR_MUTED });
+  page.drawText('Zahlungsstatus:', { x: metaX, y: y - 68, size: 8.5, font: fontRegular, color: COLOR_MUTED });
   page.drawText(`Bezahlt am ${dateStr}`, { x: metaX, y: y - 81, size: 10, font: fontBold, color: COLOR_DARK });
 
   let addrY = y - 18;
@@ -115,22 +133,35 @@ async function generateInvoicePdf({
   addrY -= 15;
 
   const cleanBuyerName = sanitizeTextField(buyerName, 60) || 'Privatkunde';
-  page.drawText(cleanBuyerName, { x: marginX, y: addrY, size: 10.5, font: fontBold, color: COLOR_DARK });
+  page.drawText(cleanBuyerName, {
+    x: marginX,
+    y: addrY,
+    size: fitTextSize(fontBold, cleanBuyerName, 10.5, addrMaxWidth, 7.5),
+    font: fontBold,
+    color: COLOR_DARK,
+  });
   addrY -= 14;
 
   for (const line of buyerAddressLines.slice(0, 4)) {
     const cleanLine = sanitizeTextField(line, 65);
     if (cleanLine) {
-      page.drawText(cleanLine, { x: marginX, y: addrY, size: 9.5, font: fontRegular, color: COLOR_DARK });
+      page.drawText(cleanLine, {
+        x: marginX,
+        y: addrY,
+        size: fitTextSize(fontRegular, cleanLine, 9.5, addrMaxWidth, 7),
+        font: fontRegular,
+        color: COLOR_DARK,
+      });
       addrY -= 13;
     }
   }
 
   if (buyerEmail) {
-    page.drawText(sanitizeTextField(buyerEmail, 65), {
+    const cleanMail = sanitizeTextField(buyerEmail, 65);
+    page.drawText(cleanMail, {
       x: marginX,
       y: addrY,
-      size: 9,
+      size: fitTextSize(fontRegular, cleanMail, 9, addrMaxWidth, 7),
       font: fontRegular,
       color: COLOR_MUTED,
     });
@@ -252,6 +283,18 @@ async function generateInvoicePdf({
 
     page.drawText('Gesamtbetrag (Brutto):', { x: marginX + 290, y, size: 11, font: fontBold, color: COLOR_DARK });
     page.drawText(grossFormatted, { x: marginX + 418, y, size: 11, font: fontBold, color: COLOR_DARK });
+    y -= 20;
+
+    page.drawText(
+      'Ausstellungsdatum entspricht dem Leistungsdatum (Ausgabe Einzweck-Gutschein gem. § 3 Abs. 14 UStG).',
+      {
+        x: marginX,
+        y,
+        size: 8.5,
+        font: fontRegular,
+        color: COLOR_MUTED,
+      }
+    );
   } else {
     page.drawText('Gesamtbetrag:', { x: marginX + 290, y, size: 11, font: fontBold, color: COLOR_DARK });
     page.drawText(grossFormatted, { x: marginX + 418, y, size: 11, font: fontBold, color: COLOR_DARK });
@@ -277,10 +320,7 @@ async function generateInvoicePdf({
   });
 
   const paidNote = `Der Gesamtbetrag von ${grossFormatted} wurde vollständig per ${paymentMethodLabel} bezahlt.`;
-  let paidNoteSize = 8.5;
-  while (paidNoteSize > 7 && fontBold.widthOfTextAtSize(paidNote, paidNoteSize) > contentWidth - 28) {
-    paidNoteSize -= 0.25;
-  }
+  const paidNoteSize = fitTextSize(fontBold, paidNote, 8.5, contentWidth - 28, 7);
   page.drawText(paidNote, {
     x: marginX + 14,
     y: y - 6,
@@ -306,12 +346,25 @@ async function generateInvoicePdf({
   });
 
   const footerLine1 = 'Hall Escape · Inhaber: Franz Bühler · Friedrichstraße 19 · 74523 Schwäbisch Hall';
+  const cleanTaxNumber = sanitizeTextField(taxNumber, 35);
   const footerLine2 = `E-Mail: info@hall-escape.de · Tel. / WhatsApp: +49 15565 956297 · Web: https://hall-escape.de${
-    taxNumber ? ` · St.-Nr./USt-IdNr.: ${taxNumber}` : ''
+    cleanTaxNumber ? ` · St.-Nr./USt-IdNr.: ${cleanTaxNumber}` : ''
   }`;
 
-  page.drawText(footerLine1, { x: marginX, y: footerY + 6, size: 8, font: fontRegular, color: COLOR_MUTED });
-  page.drawText(footerLine2, { x: marginX, y: footerY - 7, size: 8, font: fontRegular, color: COLOR_MUTED });
+  page.drawText(footerLine1, {
+    x: marginX,
+    y: footerY + 6,
+    size: fitTextSize(fontRegular, footerLine1, 8, contentWidth, 6.5),
+    font: fontRegular,
+    color: COLOR_MUTED,
+  });
+  page.drawText(footerLine2, {
+    x: marginX,
+    y: footerY - 7,
+    size: fitTextSize(fontRegular, footerLine2, 8, contentWidth, 6.5),
+    font: fontRegular,
+    color: COLOR_MUTED,
+  });
 
   const pdfUint8 = await doc.save();
   return Buffer.from(pdfUint8);

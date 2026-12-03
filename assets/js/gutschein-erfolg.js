@@ -1,0 +1,167 @@
+(function () {
+  const params = new URLSearchParams(window.location.search);
+  const sessionId = (params.get('session_id') || '').trim();
+
+  const stateLoading = document.getElementById('stateLoading');
+  const stateSuccess = document.getElementById('stateSuccess');
+  const statePending = document.getElementById('statePending');
+  const stateError = document.getElementById('stateError');
+
+  function showOnly(el) {
+    [stateLoading, stateSuccess, statePending, stateError].forEach((node) => {
+      node.classList.add('hidden');
+    });
+    el.classList.remove('hidden');
+  }
+
+  async function checkVoucher() {
+    if (!sessionId || !sessionId.startsWith('cs_')) {
+      showOnly(stateError);
+      return;
+    }
+
+    showOnly(stateLoading);
+
+    try {
+      const res = await fetch(
+        '/.netlify/functions/download-voucher?session_id=' + encodeURIComponent(sessionId) + '&format=json',
+        { headers: { Accept: 'application/json' } }
+      );
+      const data = await res.json();
+
+      if (!res.ok) {
+        document.getElementById('errorMessage').textContent =
+          data.error || 'Die Gutscheine konnten nicht geladen werden.';
+        showOnly(stateError);
+        return;
+      }
+
+      if (!data.paid) {
+        document.getElementById('pendingMessage').textContent =
+          data.message || 'Deine Zahlung wird aktuell noch bestätigt.';
+        showOnly(statePending);
+        return;
+      }
+
+      const vouchers =
+        Array.isArray(data.vouchers) && data.vouchers.length > 0
+          ? data.vouchers
+          : [
+              {
+                index: 0,
+                voucherCode: data.voucherCode,
+                recipientName: data.recipientName || '',
+                senderName: data.senderName || '',
+              },
+            ];
+
+      const isMulti = vouchers.length > 1;
+      const activeCount = vouchers.filter((v) => !v.refunded).length;
+      const hasPartialRefund = activeCount < vouchers.length;
+      const emailHint = data.customerEmail ? ' an ' + data.customerEmail : '';
+
+      document.getElementById('successSubtext').textContent = isMulti
+        ? 'Deine ' +
+          vouchers.length +
+          ' Gutscheine sind fertig! Du kannst unten alle zusammen zum schnellen Ausdrucken herunterladen oder jeden Gutschein einzeln speichern. Zusätzlich wurden alle PDFs samt Kaufbeleg per E-Mail' +
+          emailHint +
+          ' verschickt.'
+        : 'Dein Hall Escape Gutschein ist fertig. Du kannst ihn jetzt direkt als druckfertiges DIN-A4-PDF herunterladen. Zusätzlich haben wir dir den Gutschein und deinen Kaufbeleg per E-Mail' +
+          emailHint +
+          ' geschickt.';
+
+      document.getElementById('voucherDateDisplay').textContent =
+        data.issuedDate + (data.expiryDate ? ' (gültig bis ' + data.expiryDate + ')' : '');
+
+      const baseDownloadUrl =
+        '/.netlify/functions/download-voucher?session_id=' + encodeURIComponent(sessionId);
+      document.getElementById('downloadAllPdfBtn').setAttribute('href', baseDownloadUrl);
+      document.getElementById('downloadAllBtnLabel').textContent =
+        activeCount > 1
+          ? hasPartialRefund
+            ? 'Alle ' + activeCount + ' gültigen Gutscheine als PDF herunterladen'
+            : 'Alle ' + vouchers.length + ' Gutscheine zusammen als PDF herunterladen'
+          : 'Gutschein jetzt als PDF herunterladen';
+
+      document.getElementById('voucherListHeadline').textContent = isMulti
+        ? 'Deine ' + vouchers.length + ' Gutscheine (Einzel-Downloads)'
+        : 'Deine Gutscheindaten';
+
+      const listContainer = document.getElementById('vouchersListContainer');
+      listContainer.innerHTML = '';
+
+      vouchers.forEach((v, idx) => {
+        const item = document.createElement('div');
+        item.className = v.refunded
+          ? 'bg-rose-50/60 rounded-xl p-4 border border-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 opacity-80'
+          : 'bg-white rounded-xl p-4 border border-amber-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3';
+
+        const left = document.createElement('div');
+        left.className = 'space-y-0.5';
+
+        if (isMulti) {
+          const badge = document.createElement('span');
+          badge.className = v.refunded
+            ? 'block text-[11px] font-bold uppercase tracking-wider text-rose-700'
+            : 'block text-[11px] font-bold uppercase tracking-wider text-amber-700';
+          badge.textContent = 'Gutschein #' + (idx + 1);
+          left.appendChild(badge);
+        }
+
+        const codeEl = document.createElement('div');
+        codeEl.className = v.refunded
+          ? 'font-mono font-bold text-base sm:text-lg text-slate-500 line-through tracking-wide'
+          : 'font-mono font-bold text-base sm:text-lg text-slate-900 tracking-wide';
+        codeEl.textContent = v.voucherCode;
+        left.appendChild(codeEl);
+
+        const names = [
+          v.recipientName ? 'Für: ' + v.recipientName : '',
+          v.senderName ? 'Von: ' + v.senderName : '',
+        ]
+          .filter(Boolean)
+          .join(' · ');
+
+        if (names) {
+          const namesEl = document.createElement('div');
+          namesEl.className = 'text-xs text-slate-600';
+          namesEl.textContent = names;
+          left.appendChild(namesEl);
+        }
+
+        item.appendChild(left);
+
+        if (v.refunded) {
+          const refundedBadge = document.createElement('span');
+          refundedBadge.className =
+            'inline-flex items-center justify-center px-3 py-1.5 rounded-lg bg-rose-100 text-rose-800 text-xs font-bold shrink-0';
+          refundedBadge.textContent = 'Storniert / Erstattet';
+          item.appendChild(refundedBadge);
+        } else if (isMulti) {
+          const singleBtn = document.createElement('a');
+          const targetIdx = v.index !== undefined ? v.index : idx;
+          singleBtn.href = baseDownloadUrl + '&index=' + targetIdx;
+          singleBtn.className =
+            'inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold shrink-0 transition-colors';
+          singleBtn.textContent = 'Einzel-PDF speichern';
+          item.appendChild(singleBtn);
+        }
+
+        listContainer.appendChild(item);
+      });
+
+      showOnly(stateSuccess);
+    } catch (err) {
+      document.getElementById('errorMessage').textContent =
+        'Verbindungsfehler beim Abrufen deiner Gutscheine. Bitte versuche es erneut oder prüfe dein E-Mail-Postfach.';
+      showOnly(stateError);
+    }
+  }
+
+  const retryBtn = document.getElementById('retryCheckBtn');
+  if (retryBtn) {
+    retryBtn.addEventListener('click', checkVoucher);
+  }
+
+  checkVoucher();
+})();

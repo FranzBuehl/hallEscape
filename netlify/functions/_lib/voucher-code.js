@@ -138,6 +138,25 @@ function parseVouchersFromMetadata(metadata = {}) {
   });
 }
 
+/**
+ * Maskiert eine E-Mail-Adresse datenschutzfreundlich für öffentliche Bestellbestätigungen
+ * (z. B. "erika@example.de" -> "e***a@example.de"), falls der Link weitergeleitet wird.
+ */
+function maskEmail(email) {
+  const str = String(email || '').trim();
+  const atIdx = str.indexOf('@');
+  if (atIdx <= 0 || atIdx === str.length - 1) return '';
+
+  const local = str.slice(0, atIdx);
+  const domain = str.slice(atIdx + 1);
+  const maskedLocal =
+    local.length <= 2
+      ? `${local[0]}***`
+      : `${local[0]}***${local[local.length - 1]}`;
+
+  return `${maskedLocal}@${domain}`;
+}
+
 module.exports = {
   generateVoucherCode,
   isValidVoucherCodeFormat,
@@ -148,4 +167,5 @@ module.exports = {
   calculateExpiryDateString,
   formatEuroCents,
   parseVouchersFromMetadata,
+  maskEmail,
 };

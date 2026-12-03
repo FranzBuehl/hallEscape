@@ -2,7 +2,7 @@
 
 [build]
   command = "npm run build"
-  publish = "."
+  publish = "dist"
 
 [build.environment]
   NODE_VERSION = "22"
@@ -10,6 +10,11 @@
 [functions]
   directory = "netlify/functions"
   node_bundler = "esbuild"
+
+[functions."download-voucher"]
+  included_files = ["netlify/functions/_assets/**"]
+
+[functions."stripe-webhook"]
   included_files = ["netlify/functions/_assets/**"]
 
 # Schutz interner Projekt-, Konfigurations- und Vorlagendateien vor Direktzugriff
@@ -49,14 +54,36 @@
   status = 404
   force = true
 
+[[redirects]]
+  from = "/.env*"
+  to = "/404.html"
+  status = 404
+  force = true
+
+[[redirects]]
+  from = "/README.md"
+  to = "/404.html"
+  status = 404
+  force = true
+
+[[redirects]]
+  from = "/scripts/*"
+  to = "/404.html"
+  status = 404
+  force = true
+
+[[redirects]]
+  from = "/node_modules/*"
+  to = "/404.html"
+  status = 404
+  force = true
+
 # Erweiterte Security-Header gegen Angriffsversuche
 [[headers]]
   for = "/*"
   [headers.values]
     # Klickjacking Schutz
     X-Frame-Options = "DENY"
-    # XSS Schutz
-    X-XSS-Protection = "1; mode=block"
     # MIME-Type Sniffing verhindern
     X-Content-Type-Options = "nosniff"
     # Privatsphäre bei externen Links
@@ -65,5 +92,5 @@
     Permissions-Policy = "geolocation=(), microphone=(), camera=(self)"
     # HTTPS Erzwingung (HSTS)
     Strict-Transport-Security = "max-age=31536000; includeSubDomains; preload"
-    # Robuste Content Security Policy (inkl. Freigabe für Stripe Checkout & lokalen QR-Kamera-Stream)
-    Content-Security-Policy = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self' https://api.stripe.com; form-action 'self' https://checkout.stripe.com; frame-ancestors 'none';"
+    # Strikte Content Security Policy ohne 'unsafe-inline' für Skripte
+    Content-Security-Policy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none';"

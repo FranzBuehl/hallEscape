@@ -4,8 +4,12 @@ const {
   formatGermanDate,
   calculateExpiryDateString,
   parseVouchersFromMetadata,
+  maskEmail,
 } = require('./_lib/voucher-code');
 const { generateVoucherPdf, generateMultiVoucherPdf } = require('./_lib/voucher-pdf');
+const { isSheetsConfigured, getVoucherStatusesByCodes } = require('./_lib/sheets');
+const { checkRateLimit } = require('./_lib/rate-limit');
+const { sendAdminAlertEmail } = require('./_lib/mailer');
 
 const JSON_HEADERS = {
   'Content-Type': 'application/json; charset=utf-8',
@@ -18,6 +22,25 @@ exports.handler = async (event) => {
       statusCode: 405,
       headers: JSON_HEADERS,
       body: JSON.stringify({ error: 'Method Not Allowed' }),
+    };
+  }
+
+  const rl = checkRateLimit(event, {
+    namespace: 'download-voucher',
+    maxRequests: 25,
+    windowMs: 60 * 1000,
+    maxGlobalRequests: 150,
+  });
+  if (!rl.allowed) {
+    return {
+      statusCode: 429,
+      headers: {
+        ...JSON_HEADERS,
+        'Retry-After': String(rl.retryAfterSeconds),
+      },
+      body: JSON.stringify({
+        error: 'Zu viele Abrufe in kurzer Zeit. Bitte versuche es in einer Minute erneut.',
+      }),
     };
   }
 
@@ -109,10 +132,42 @@ exports.handler = async (event) => {
       };
     }
 
+    // Einzel-Stornos oder manuelle Sperrungen in Google Sheets abgleichen
+    let sheetStatuses = new Map();
+    if (isSheetsConfigured()) {
+      try {
+        sheetStatuses = await getVoucherStatusesByCodes(vouchers.map((v) => v.voucherCode));
+      } catch (sheetErr) {
+        console.warn('[download-voucher] Konnte Storno-Status in Sheets nicht prüfen:', sheetErr.message);
+      }
+    }
+
+    const vouchersWithStatus = vouchers.map((v) => {
+      const sheetEntry = sheetStatuses.get(String(v.voucherCode || '').toUpperCase());
+      const isItemRefunded = Boolean(sheetEntry && sheetEntry.statusCategory === 'refunded');
+      return {
+        ...v,
+        refunded: isItemRefunded,
+      };
+    });
+
+    const activeVouchers = vouchersWithStatus.filter((v) => !v.refunded);
+    if (activeVouchers.length === 0) {
+      return {
+        statusCode: 410,
+        headers: JSON_HEADERS,
+        body: JSON.stringify({
+          paid: false,
+          refunded: true,
+          error: 'Diese Bestellung wurde erstattet bzw. widerrufen – die Gutscheine sind nicht mehr gültig.',
+        }),
+      };
+    }
+
     const issueDateObj = session.created ? new Date(session.created * 1000) : new Date();
     const issuedDate = formatGermanDate(issueDateObj);
     const expiryDate = calculateExpiryDateString(issueDateObj);
-    const customerEmail = session.customer_details?.email || '';
+    const customerEmail = maskEmail(session.customer_details?.email || '');
 
     if (wantJson) {
       return {
@@ -120,9 +175,10 @@ exports.handler = async (event) => {
         headers: JSON_HEADERS,
         body: JSON.stringify({
           paid: true,
-          quantity: vouchers.length,
-          voucherCode: vouchers[0].voucherCode,
-          vouchers,
+          quantity: vouchersWithStatus.length,
+          activeQuantity: activeVouchers.length,
+          voucherCode: activeVouchers[0].voucherCode,
+          vouchers: vouchersWithStatus,
           issuedDate,
           expiryDate,
           customerEmail,
@@ -132,14 +188,30 @@ exports.handler = async (event) => {
 
     // Einzelnen Gutschein per ?index=0..4 herunterladen
     if (requestedIndex !== null) {
-      if (Number.isNaN(requestedIndex) || requestedIndex < 0 || requestedIndex >= vouchers.length) {
+      if (
+        Number.isNaN(requestedIndex) ||
+        requestedIndex < 0 ||
+        requestedIndex >= vouchersWithStatus.length
+      ) {
         return {
           statusCode: 400,
           headers: JSON_HEADERS,
           body: JSON.stringify({ error: 'Ungültiger Gutschein-Index.' }),
         };
       }
-      const target = vouchers[requestedIndex];
+      const target = vouchersWithStatus[requestedIndex];
+      if (target.refunded) {
+        return {
+          statusCode: 410,
+          headers: JSON_HEADERS,
+          body: JSON.stringify({
+            paid: false,
+            refunded: true,
+            error: 'Dieser Gutschein wurde storniert bzw. erstattet und ist nicht mehr gültig.',
+          }),
+        };
+      }
+
       const singlePdf = await generateVoucherPdf({
         voucherCode: target.voucherCode,
         issuedDate: issueDateObj,
@@ -159,9 +231,9 @@ exports.handler = async (event) => {
       };
     }
 
-    // Alle Gutscheine der Bestellung in einem druckfertigen PDF herunterladen
+    // Alle aktiven (nicht stornierten) Gutscheine der Bestellung in einem PDF herunterladen
     const combinedPdf = await generateMultiVoucherPdf(
-      vouchers.map((v) => ({
+      activeVouchers.map((v) => ({
         voucherCode: v.voucherCode,
         issuedDate: issueDateObj,
         recipientName: v.recipientName,
@@ -170,9 +242,9 @@ exports.handler = async (event) => {
     );
 
     const filename =
-      vouchers.length === 1
-        ? `Hall-Escape-Gutschein-${vouchers[0].voucherCode}.pdf`
-        : `Hall-Escape-Gutscheine-${vouchers.length}x.pdf`;
+      activeVouchers.length === 1
+        ? `Hall-Escape-Gutschein-${activeVouchers[0].voucherCode}.pdf`
+        : `Hall-Escape-Gutscheine-${activeVouchers.length}x.pdf`;
 
     return {
       statusCode: 200,
@@ -185,7 +257,29 @@ exports.handler = async (event) => {
       body: combinedPdf.toString('base64'),
     };
   } catch (err) {
+    if (err?.statusCode === 404 || err?.code === 'resource_missing') {
+      return {
+        statusCode: 404,
+        headers: JSON_HEADERS,
+        body: JSON.stringify({ error: 'Gutschein-Bestellung nicht gefunden.' }),
+      };
+    }
+
     console.error('[download-voucher] Fehler:', err.message);
+
+    await sendAdminAlertEmail({
+      category: 'FEHLER',
+      title: 'Gutschein-Download fehlgeschlagen',
+      dedupeKey: `download-voucher-500:${sessionId}`,
+      lines: [
+        'Beim Abrufen oder Erstellen eines Gutschein-PDFs auf der Erfolgsseite ist ein Serverfehler aufgetreten:',
+        '',
+        `Session-ID:  ${sessionId}`,
+        `Modus/Index: ${wantJson ? 'JSON-Status' : requestedIndex !== null ? `Einzel-PDF #${requestedIndex + 1}` : 'Sammel-PDF'}`,
+        `Fehlergrund: ${err.message || String(err)}`,
+      ],
+    });
+
     return {
       statusCode: 500,
       headers: JSON_HEADERS,

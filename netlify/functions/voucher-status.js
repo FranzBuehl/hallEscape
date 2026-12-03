@@ -1,5 +1,6 @@
 const { isValidVoucherCodeFormat } = require('./_lib/voucher-code');
 const { isSheetsConfigured, findVoucherByCode } = require('./_lib/sheets');
+const { checkRateLimit } = require('./_lib/rate-limit');
 
 const JSON_HEADERS = {
   'Content-Type': 'application/json; charset=utf-8',
@@ -17,6 +18,26 @@ exports.handler = async (event) => {
       statusCode: 405,
       headers: JSON_HEADERS,
       body: JSON.stringify({ error: 'Method Not Allowed' }),
+    };
+  }
+
+  const rl = checkRateLimit(event, {
+    namespace: 'voucher-status',
+    maxRequests: 15,
+    windowMs: 60 * 1000,
+    maxGlobalRequests: 120,
+  });
+  if (!rl.allowed) {
+    return {
+      statusCode: 429,
+      headers: {
+        ...JSON_HEADERS,
+        'Retry-After': String(rl.retryAfterSeconds),
+      },
+      body: JSON.stringify({
+        found: false,
+        error: 'Zu viele Abfragen in kurzer Zeit. Bitte warte einen Moment.',
+      }),
     };
   }
 

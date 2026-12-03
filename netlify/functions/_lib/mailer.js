@@ -8,11 +8,14 @@ function isSmtpConfigured() {
   );
 }
 
+const ALERT_COOLDOWN_MS = 10 * 60 * 1000; // 10 Minuten Cooldown je Ereignis-Schlüssel
+const alertCooldownStore = new Map();
+
 function cleanEnv(val) {
   return String(val || '').trim().replace(/^["']|["']$/g, '');
 }
 
-function createTransporter() {
+function createTransporter({ fastFail = false } = {}) {
   const port = parseInt(cleanEnv(process.env.SMTP_PORT) || '465', 10);
   const secure =
     process.env.SMTP_SECURE !== undefined
@@ -23,6 +26,13 @@ function createTransporter() {
     host: cleanEnv(process.env.SMTP_HOST),
     port,
     secure,
+    ...(fastFail
+      ? {
+          connectionTimeout: 4000,
+          greetingTimeout: 4000,
+          socketTimeout: 6000,
+        }
+      : {}),
     auth: {
       user: cleanEnv(process.env.SMTP_USER),
       pass: String(process.env.SMTP_PASS || '').replace(/^["']|["']$/g, ''),
@@ -253,7 +263,86 @@ Vollständige AGB & Muster-Widerrufsformular: https://hall-escape.de/agb.html
   }
 }
 
+/**
+ * Versendet fehlertolerant eine interne Warn- oder Hinweis-E-Mail an MAIL_NOTIFY_TO
+ * (mit Cooldown pro dedupeKey gegen Postfach-Überflutung). Wirft niemals einen Fehler.
+ */
+async function sendAdminAlertEmail({
+  category = 'WARNUNG',
+  title = 'Fehler im Gutschein-System',
+  lines = [],
+  dedupeKey = '',
+  cooldownMs = ALERT_COOLDOWN_MS,
+} = {}) {
+  if (!isSmtpConfigured()) {
+    return { sent: false, reason: 'smtp_not_configured' };
+  }
+
+  const cleanUser = cleanEnv(process.env.SMTP_USER);
+  const notifyTo = cleanEnv(process.env.MAIL_NOTIFY_TO || cleanUser);
+  if (!notifyTo) {
+    return { sent: false, reason: 'no_recipient' };
+  }
+
+  const now = Date.now();
+  const key = String(dedupeKey || `${category}:${title}`).slice(0, 160);
+  const blockedUntil = alertCooldownStore.get(key) || 0;
+  if (now < blockedUntil) {
+    return { sent: false, reason: 'throttled' };
+  }
+
+  if (alertCooldownStore.size > 200) {
+    for (const [k, exp] of alertCooldownStore.entries()) {
+      if (now >= exp) alertCooldownStore.delete(k);
+    }
+  }
+  alertCooldownStore.set(key, now + cooldownMs);
+
+  const timestamp = new Intl.DateTimeFormat('de-DE', {
+    timeZone: 'Europe/Berlin',
+    dateStyle: 'medium',
+    timeStyle: 'medium',
+  }).format(new Date(now));
+
+  const fromAddress = cleanEnv(process.env.MAIL_FROM) || `Hall Escape <${cleanUser}>`;
+  const cleanTitle = String(title).replace(/[\r\n]+/g, ' ').trim();
+  const bodyLines = Array.isArray(lines) ? lines.filter(Boolean) : [String(lines || '')];
+
+  const textBody = [
+    `Automatische Systemmeldung von hall-escape.de (${timestamp} Uhr)`,
+    '------------------------------------------------------------',
+    ...bodyLines,
+    '',
+    '------------------------------------------------------------',
+    'Prüf-Links:',
+    '- Stripe Dashboard: https://dashboard.stripe.com',
+    '- Netlify Functions: https://app.netlify.com',
+  ].join('\n');
+
+  try {
+    const transporter = createTransporter({ fastFail: true });
+    await transporter.sendMail({
+      from: fromAddress,
+      to: notifyTo,
+      subject: `[${category} Hall Escape] ${cleanTitle}`,
+      text: textBody,
+    });
+    return { sent: true };
+  } catch (err) {
+    // Kurzer 2-Minuten-Backoff bei SMTP-Störung, damit Folgerequests nicht hängen bleiben
+    alertCooldownStore.set(key, now + Math.min(cooldownMs, 2 * 60 * 1000));
+    console.error('[mailer] Admin-Warnmail konnte nicht gesendet werden:', err.message);
+    return { sent: false, reason: 'send_failed', error: err.message };
+  }
+}
+
+function resetAlertCooldownsForTests() {
+  alertCooldownStore.clear();
+}
+
 module.exports = {
   isSmtpConfigured,
   sendVoucherEmails,
+  sendAdminAlertEmail,
+  resetAlertCooldownsForTests,
 };

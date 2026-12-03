@@ -1,0 +1,72 @@
+const fs = require('fs');
+const path = require('path');
+
+const ROOT_DIR = path.resolve(__dirname, '..');
+const DIST_DIR = path.join(ROOT_DIR, 'dist');
+
+// Explizite Whitelist aller öffentlich auslieferbaren Einzeldateien im Projekt-Root
+const PUBLIC_FILES = [
+  'index.html',
+  'gutschein.html',
+  'gutschein-erfolg.html',
+  'check.html',
+  'impressum.html',
+  'datenschutz.html',
+  'agb.html',
+  'danke.html',
+  '404.html',
+  'robots.txt',
+  'sitemap.xml',
+];
+
+// Explizite Whitelist öffentlicher statischer Asset-Ordner
+const PUBLIC_DIRS = ['assets'];
+
+function injectVoucherConfigIntoHtml(htmlContent) {
+  const rawPrice = parseInt(process.env.VOUCHER_PRICE_CENTS || '6000', 10);
+  const priceCents = !Number.isNaN(rawPrice) && rawPrice >= 100 ? rawPrice : 6000;
+  const taxMode = String(process.env.TAX_MODE || 'kleinunternehmer')
+    .trim()
+    .toLowerCase() === 'ust_19'
+    ? 'ust_19'
+    : 'kleinunternehmer';
+
+  return htmlContent
+    .replace(/data-unit-price-cents="[^"]*"/, `data-unit-price-cents="${priceCents}"`)
+    .replace(/data-tax-mode="[^"]*"/, `data-tax-mode="${taxMode}"`);
+}
+
+function buildDist() {
+  fs.rmSync(DIST_DIR, { recursive: true, force: true });
+  fs.mkdirSync(DIST_DIR, { recursive: true });
+
+  for (const file of PUBLIC_FILES) {
+    const src = path.join(ROOT_DIR, file);
+    if (!fs.existsSync(src)) {
+      throw new Error(`Öffentliche Pflichtdatei fehlt beim Build: ${file}`);
+    }
+    const dest = path.join(DIST_DIR, file);
+    if (file === 'gutschein.html') {
+      const syncedHtml = injectVoucherConfigIntoHtml(fs.readFileSync(src, 'utf8'));
+      fs.writeFileSync(dest, syncedHtml, 'utf8');
+    } else {
+      fs.copyFileSync(src, dest);
+    }
+  }
+
+  for (const dir of PUBLIC_DIRS) {
+    const srcDir = path.join(ROOT_DIR, dir);
+    if (!fs.existsSync(srcDir)) {
+      throw new Error(`Öffentliches Asset-Verzeichnis fehlt beim Build: ${dir}`);
+    }
+    fs.cpSync(srcDir, path.join(DIST_DIR, dir), { recursive: true });
+  }
+
+  console.log(`[build-dist] ${PUBLIC_FILES.length} Dateien + ${PUBLIC_DIRS.join(', ')} sauber nach dist/ kopiert.`);
+}
+
+if (require.main === module) {
+  buildDist();
+}
+
+module.exports = { buildDist, injectVoucherConfigIntoHtml };

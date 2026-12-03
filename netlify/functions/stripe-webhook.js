@@ -8,11 +8,12 @@ const {
 const { generateVoucherPdf } = require('./_lib/voucher-pdf');
 const { generateInvoicePdf } = require('./_lib/invoice-pdf');
 const {
-  prepareVoucherRecord,
+  isProductionEnvironment,
   recordMultipleVoucherSales,
+  markVoucherEmailStatus,
   markVoucherRefunded,
 } = require('./_lib/sheets');
-const { isSmtpConfigured, sendVoucherEmails } = require('./_lib/mailer');
+const { isSmtpConfigured, sendVoucherEmails, sendAdminAlertEmail } = require('./_lib/mailer');
 
 const JSON_HEADERS = {
   'Content-Type': 'application/json; charset=utf-8',
@@ -74,19 +75,29 @@ async function handlePaidCheckoutSession(session) {
       ? session.payment_intent
       : session.payment_intent?.id || '';
 
-  // 1. Vorab-Prüfung auf Duplikate (Idempotenz) & Reservierung der gemeinsamen Belegnummer
-  const prep = await prepareVoucherRecord({
-    voucherCode: vouchers[0].voucherCode,
+  // 1. ZUERST idempotent & race-sicher in Google Sheets speichern (vergibt eindeutige Belegnummer)
+  const sheetResult = await recordMultipleVoucherSales({
+    vouchers,
+    issuedDate,
+    expiryDate,
+    buyerName,
+    buyerEmail,
+    unitAmountFormatted,
     stripeSessionId: session.id,
+    paymentIntentId,
     issueDateObj,
   });
 
-  if (prep.alreadyRecorded) {
-    console.log(`[stripe-webhook] Session ${session.id} wurde bereits verarbeitet.`);
-    return { alreadyProcessed: true, voucherCodes: vouchers.map((v) => v.voucherCode) };
+  if (sheetResult.alreadyRecorded && sheetResult.emailAlreadySent) {
+    console.log(`[stripe-webhook] Session ${session.id} wurde bereits vollständig verarbeitet.`);
+    return {
+      alreadyProcessed: true,
+      voucherCodes: vouchers.map((v) => v.voucherCode),
+      receiptNumber: sheetResult.receiptNumber,
+    };
   }
 
-  const receiptNumber = prep.receiptNumber;
+  const receiptNumber = sheetResult.receiptNumber;
 
   // 2. Einzelne Gutschein-PDFs (für E-Mail-Anhänge) + gemeinsamen Kaufbeleg generieren
   const [voucherPdfBuffers, invoicePdfBuffer] = await Promise.all([
@@ -127,7 +138,8 @@ async function handlePaidCheckoutSession(session) {
   const baseUrl = rawBaseUrl.replace(/\/$/, '');
   const downloadUrl = `${baseUrl}/gutschein-erfolg.html?session_id=${encodeURIComponent(session.id)}`;
 
-  // 3. E-Mail mit allen Einzel-Gutscheinen & Kaufbeleg versenden
+  // 3. E-Mail mit allen Einzel-Gutscheinen & Kaufbeleg versenden (schlägt SMTP fehl -> 500 -> Stripe Retry sendet nach)
+  let emailStatusLabel = 'Übersprungen';
   if (buyerEmail && isSmtpConfigured()) {
     await sendVoucherEmails({
       buyerEmail,
@@ -140,26 +152,26 @@ async function handlePaidCheckoutSession(session) {
       downloadUrl,
       invoicePdfBuffer,
     });
+    emailStatusLabel = '';
+  } else if (buyerEmail && isProductionEnvironment()) {
+    throw new Error('SMTP ist im Live-Betrieb nicht konfiguriert – E-Mail-Zustellung abgebrochen.');
   } else {
     console.warn('[stripe-webhook] E-Mail-Versand übersprungen (keine Käufer-Mail oder SMTP nicht konfiguriert).');
   }
 
-  // 4. Alle 1..5 Gutscheine als eigene Zeilen in Google Sheets eintragen
-  await recordMultipleVoucherSales({
-    vouchers,
-    issuedDate,
-    expiryDate,
-    buyerName,
-    buyerEmail,
-    unitAmountFormatted,
-    receiptNumber,
-    stripeSessionId: session.id,
-    paymentIntentId,
-    issueDateObj,
-  });
+  // 4. Erfolgreichen E-Mail-Versand in Spalte N vermerken
+  try {
+    await markVoucherEmailStatus({
+      rowNumbers: sheetResult.rowNumbers,
+      statusText: emailStatusLabel,
+    });
+  } catch (statusErr) {
+    console.warn('[stripe-webhook] Konnte E-Mail-Status in Spalte N nicht aktualisieren:', statusErr.message);
+  }
 
   return {
     fulfilled: true,
+    retriedEmail: Boolean(sheetResult.alreadyRecorded),
     quantity,
     voucherCode: vouchers[0].voucherCode,
     voucherCodes: vouchers.map((v) => v.voucherCode),
@@ -250,6 +262,26 @@ exports.handler = async (event) => {
           refundReason: 'Rückerstattung',
         });
 
+        if (!isFullRefund && updateResult.updated) {
+          await sendAdminAlertEmail({
+            category: 'HINWEIS',
+            title: 'Teilerstattung – bitte stornierten Einzelgutschein in Google Sheets sperren',
+            dedupeKey: `partial-refund:${paymentIntentId || charge.id || stripeEvent.id}`,
+            lines: [
+              'Für eine Gutschein-Bestellung wurde eine Teilerstattung in Stripe durchgeführt:',
+              '',
+              `PaymentIntent-ID:  ${paymentIntentId || '—'}`,
+              `Erstatteter Betrag: ${refundAmountFormatted || '—'} (von ${
+                charge.amount ? formatEuroCents(charge.amount) : '—'
+              })`,
+              `Betroffene Zeilen: ${updateResult.updatedCount} Gutschein-Einträge mit Prüfhinweis versehen`,
+              '',
+              'Nächster Schritt:',
+              'Bitte öffne deine Google Tabelle ("Gutscheine") und setze genau den widerrufenen Einzelgutschein in Spalte B auf "Storniert / Erstattet", damit dieser nicht mehr eingelöst oder heruntergeladen werden kann.',
+            ],
+          });
+        }
+
         return {
           statusCode: 200,
           headers: JSON_HEADERS,
@@ -270,12 +302,38 @@ exports.handler = async (event) => {
     }
   } catch (err) {
     console.error(`[stripe-webhook] Fehler bei Verarbeitung von ${stripeEvent.type}:`, err);
+
+    const obj = stripeEvent.data?.object || {};
+    const buyerInfo = [obj.customer_details?.name, obj.customer_details?.email]
+      .filter(Boolean)
+      .join(' · ');
+    const codesInfo = obj.metadata?.voucher_codes || obj.metadata?.voucher_code || '';
+    const amountInfo = obj.amount_total ? formatEuroCents(obj.amount_total) : '';
+
+    await sendAdminAlertEmail({
+      category: 'FEHLER',
+      title: `Webhook-Verarbeitung fehlgeschlagen (${stripeEvent.type})`,
+      dedupeKey: `webhook-err:${obj.id || stripeEvent.id}`,
+      lines: [
+        `Bei der automatischen Verarbeitung eines Stripe-Events ist ein Fehler aufgetreten:`,
+        '',
+        `Event-Typ:        ${stripeEvent.type}`,
+        `Event-ID:         ${stripeEvent.id || '—'}`,
+        obj.id ? `Objekt-/Session:  ${obj.id}` : '',
+        buyerInfo ? `Käufer:           ${buyerInfo}` : '',
+        amountInfo ? `Betrag:           ${amountInfo}` : '',
+        codesInfo ? `Gutscheincode(s): ${codesInfo}` : '',
+        `Fehlergrund:      ${err.message || String(err)}`,
+        '',
+        'Hinweis: Stripe wiederholt den Webhook automatisch. Falls die Zustellung dauerhaft scheitert, prüfe bitte die Umgebungsvariablen (Google Sheets / SMTP) und die Netlify Function Logs.',
+      ],
+    });
+
     return {
       statusCode: 500,
       headers: JSON_HEADERS,
       body: JSON.stringify({
         error: 'Interner Verarbeitungsfehler.',
-        detail: err.message || String(err),
       }),
     };
   }

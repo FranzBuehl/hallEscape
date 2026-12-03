@@ -3,6 +3,8 @@ const {
   generateVoucherCode,
   sanitizeTextField,
 } = require('./_lib/voucher-code');
+const { checkRateLimit } = require('./_lib/rate-limit');
+const { sendAdminAlertEmail } = require('./_lib/mailer');
 
 const JSON_HEADERS = {
   'Content-Type': 'application/json; charset=utf-8',
@@ -11,9 +13,56 @@ const JSON_HEADERS = {
 
 const MAX_VOUCHERS_PER_ORDER = 5;
 
+function extractOriginFromHeaders(headers = {}) {
+  for (const [k, v] of Object.entries(headers)) {
+    const lower = k.toLowerCase();
+    if (lower === 'origin' && v) {
+      return String(v).trim().replace(/\/$/, '');
+    }
+  }
+  for (const [k, v] of Object.entries(headers)) {
+    if (k.toLowerCase() === 'referer' && v) {
+      try {
+        return new URL(String(v).trim()).origin;
+      } catch (_) {
+        return 'invalid-origin';
+      }
+    }
+  }
+  return '';
+}
+
+function isAllowedCheckoutOrigin(headers = {}) {
+  const origin = extractOriginFromHeaders(headers);
+  const isProd = process.env.CONTEXT === 'production';
+
+  if (!origin) {
+    // Im Live-Betrieb muss ein Browser-Origin/Referer mitgesendet werden
+    return !isProd;
+  }
+
+  if (!isProd && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)) {
+    return true;
+  }
+
+  const allowed = new Set(['https://hall-escape.de', 'https://www.hall-escape.de']);
+  for (const envUrl of [process.env.URL, process.env.DEPLOY_PRIME_URL]) {
+    if (envUrl) {
+      try {
+        allowed.add(new URL(envUrl).origin);
+      } catch (_) {}
+    }
+  }
+
+  return allowed.has(origin.toLowerCase());
+}
+
 function resolveTrustedBaseUrl(headers = {}) {
   const origin = headers.origin || headers.Origin || '';
-  if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)) {
+  if (
+    process.env.CONTEXT !== 'production' &&
+    /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)
+  ) {
     return origin.replace(/\/$/, '');
   }
   if (process.env.CONTEXT && process.env.CONTEXT !== 'production' && process.env.DEPLOY_PRIME_URL) {
@@ -42,6 +91,33 @@ exports.handler = async (event) => {
       statusCode: 405,
       headers: JSON_HEADERS,
       body: JSON.stringify({ error: 'Method Not Allowed' }),
+    };
+  }
+
+  if (!isAllowedCheckoutOrigin(event.headers)) {
+    return {
+      statusCode: 403,
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ error: 'Unzulässige Anfrage-Herkunft.' }),
+    };
+  }
+
+  const rl = checkRateLimit(event, {
+    namespace: 'create-checkout',
+    maxRequests: 10,
+    windowMs: 10 * 60 * 1000,
+    maxGlobalRequests: 80,
+  });
+  if (!rl.allowed) {
+    return {
+      statusCode: 429,
+      headers: {
+        ...JSON_HEADERS,
+        'Retry-After': String(rl.retryAfterSeconds),
+      },
+      body: JSON.stringify({
+        error: 'Zu viele Bestellversuche in kurzer Zeit. Bitte warte einen Moment und versuche es erneut.',
+      }),
     };
   }
 
@@ -178,6 +254,19 @@ exports.handler = async (event) => {
     };
   } catch (err) {
     console.error('[create-checkout] Stripe Fehler:', err.message);
+
+    await sendAdminAlertEmail({
+      category: 'FEHLER',
+      title: 'Gutschein-Checkout konnte nicht gestartet werden',
+      dedupeKey: 'create-checkout-500',
+      lines: [
+        'Ein Kunde wollte im Gutschein-Shop bezahlen, aber die Stripe-Checkout-Session konnte nicht erstellt werden:',
+        '',
+        `Gewählte Anzahl: ${quantity}`,
+        `Fehlergrund:     ${err.message || String(err)}`,
+      ],
+    });
+
     return {
       statusCode: 500,
       headers: JSON_HEADERS,

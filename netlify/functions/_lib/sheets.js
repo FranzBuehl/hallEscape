@@ -16,6 +16,7 @@ const { sanitizeForSheet, getGermanYear } = require('./voucher-code');
  * K: Stripe Session ID
  * L: Stripe PaymentIntent ID
  * M: Eingelöst am / Notiz
+ * N: E-Mail-Status ("Ausstehend", "Versendet am ...", "Übersprungen")
  */
 const HEADER_ROW = [
   'Gutscheinnummer',
@@ -31,6 +32,7 @@ const HEADER_ROW = [
   'Stripe Session ID',
   'Stripe PaymentIntent ID',
   'Eingelöst am / Notiz',
+  'E-Mail-Status',
 ];
 
 function isSheetsConfigured() {
@@ -38,6 +40,13 @@ function isSheetsConfigured() {
     process.env.GOOGLE_SHEETS_ID &&
     process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL &&
     process.env.GOOGLE_PRIVATE_KEY
+  );
+}
+
+function isProductionEnvironment() {
+  return (
+    process.env.CONTEXT === 'production' ||
+    String(process.env.STRIPE_SECRET_KEY || '').trim().startsWith('sk_live_')
   );
 }
 
@@ -51,6 +60,16 @@ function base64UrlEncode(input) {
 }
 
 let resolvedTabNameCache = null;
+let cachedGoogleToken = null;
+let cachedGoogleTokenExpiresAt = 0;
+let cachedGoogleTokenEmail = '';
+
+function resetSheetsCachesForTests() {
+  resolvedTabNameCache = null;
+  cachedGoogleToken = null;
+  cachedGoogleTokenExpiresAt = 0;
+  cachedGoogleTokenEmail = '';
+}
 
 function cleanQuotes(val) {
   return String(val || '').trim().replace(/^["']/, '').replace(/["'],?$/, '').trim();
@@ -99,10 +118,18 @@ function normalizeClientEmail(raw) {
 
 /**
  * Erzeugt ein kurzlebiges OAuth2 Access Token für die Google Sheets API v4
- * rein mit Node.js Bordmitteln (crypto + fetch).
+ * rein mit Node.js Bordmitteln (crypto + fetch) und cached es für ~55 Minuten.
  */
 async function getGoogleAccessToken() {
   const clientEmail = normalizeClientEmail(process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL);
+  if (
+    cachedGoogleToken &&
+    cachedGoogleTokenEmail === clientEmail &&
+    Date.now() < cachedGoogleTokenExpiresAt
+  ) {
+    return cachedGoogleToken;
+  }
+
   const privateKey = normalizePrivateKey(process.env.GOOGLE_PRIVATE_KEY);
 
   const now = Math.floor(Date.now() / 1000);
@@ -144,11 +171,15 @@ async function getGoogleAccessToken() {
   }
 
   const data = await res.json();
+  const ttlSeconds = Math.max(60, (Number(data.expires_in) || 3600) - 300);
+  cachedGoogleToken = data.access_token;
+  cachedGoogleTokenEmail = clientEmail;
+  cachedGoogleTokenExpiresAt = Date.now() + ttlSeconds * 1000;
   return data.access_token;
 }
 
 function getSheetConfig() {
-  let rawId = cleanQuotes(process.env.GOOGLE_SHEETS_ID);
+  const rawId = cleanQuotes(process.env.GOOGLE_SHEETS_ID);
   const urlMatch = rawId.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
   const spreadsheetId = urlMatch ? urlMatch[1] : rawId;
 
@@ -157,14 +188,9 @@ function getSheetConfig() {
   return { spreadsheetId, tabName };
 }
 
-/**
- * Liest alle vorhandenen Zeilen aus dem Tabellenblatt.
- * Falls das Tabellenblatt noch "Tabellenblatt1" oder "Sheet1" statt "Gutscheine" heißt,
- * wird automatisch das erste vorhandene Blatt der Tabelle ermittelt und verwendet.
- */
-async function readAllRows(accessToken) {
+async function readSheetRange(accessToken, a1ColsRange = 'A:N') {
   let { spreadsheetId, tabName } = getSheetConfig();
-  let range = encodeURIComponent(`${tabName}!A:M`);
+  let range = encodeURIComponent(`${tabName}!${a1ColsRange}`);
   let url = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${range}`;
 
   let res = await fetch(url, {
@@ -182,7 +208,7 @@ async function readAllRows(accessToken) {
       if (firstTitle && firstTitle !== tabName) {
         resolvedTabNameCache = firstTitle;
         tabName = firstTitle;
-        range = encodeURIComponent(`${tabName}!A:M`);
+        range = encodeURIComponent(`${tabName}!${a1ColsRange}`);
         url = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${range}`;
         res = await fetch(url, {
           headers: { Authorization: `Bearer ${accessToken}` },
@@ -201,11 +227,19 @@ async function readAllRows(accessToken) {
 }
 
 /**
- * Hängt eine oder mehrere Zeilen im RAW-Modus an (verhindert jegliche Formel-Ausführung).
+ * Liest alle vorhandenen Zeilen (A:N) aus dem Tabellenblatt.
+ */
+async function readAllRows(accessToken) {
+  return readSheetRange(accessToken, 'A:N');
+}
+
+/**
+ * Hängt eine oder mehrere Zeilen im RAW-Modus an (verhindert jegliche Formel-Ausführung)
+ * und gibt das Google-Sheets-Antwortobjekt inkl. `updates.updatedRange` zurück.
  */
 async function appendRawRows(accessToken, rowsMatrix) {
   const { spreadsheetId, tabName } = getSheetConfig();
-  const range = encodeURIComponent(`${tabName}!A:M`);
+  const range = encodeURIComponent(`${tabName}!A:N`);
   const url = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${range}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`;
 
   const res = await fetch(url, {
@@ -221,6 +255,8 @@ async function appendRawRows(accessToken, rowsMatrix) {
     const errText = await res.text();
     throw new Error(`Google Sheets Schreibfehler (${res.status}): ${errText}`);
   }
+
+  return res.json();
 }
 
 async function appendRawRow(accessToken, rowValues) {
@@ -228,107 +264,61 @@ async function appendRawRow(accessToken, rowValues) {
 }
 
 /**
- * Speichert einen verkauften Gutschein idempotent in Google Sheets.
- * Falls die Stripe-Session-ID bereits existiert, wird kein Duplikat angelegt,
- * sondern der bestehende Datensatz zurückgegeben.
+ * Führt mehrere Zell-Updates atomar in einem einzigen API-Aufruf aus.
  */
-async function recordVoucherSale({
-  voucherCode,
-  issuedDate,
-  expiryDate,
-  recipientName,
-  senderName,
-  buyerName,
-  buyerEmail,
-  amountFormatted,
-  stripeSessionId,
-  paymentIntentId,
-  issueDateObj = new Date(),
-}) {
-  const year = getGermanYear(issueDateObj);
+async function batchUpdateValues(accessToken, dataEntries) {
+  if (!Array.isArray(dataEntries) || dataEntries.length === 0) return;
+  const { spreadsheetId } = getSheetConfig();
+  const url = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values:batchUpdate`;
 
-  if (!isSheetsConfigured()) {
-    console.warn('[sheets] Google Sheets ist noch nicht konfiguriert – verwende Fallback-Belegnummer.');
-    const fallbackSuffix = stripeSessionId ? stripeSessionId.slice(-6).toUpperCase() : 'LOCAL1';
-    return {
-      alreadyRecorded: false,
-      sheetsSaved: false,
-      receiptNumber: `HE-B-${year}-${fallbackSuffix}`,
-    };
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      valueInputOption: 'RAW',
+      data: dataEntries,
+    }),
+  });
+
+  if (!res.ok) {
+    const errText = await res.text();
+    throw new Error(`Google Sheets Batch-Schreibfehler (${res.status}): ${errText}`);
   }
+}
 
-  const accessToken = await getGoogleAccessToken();
-  const rows = await readAllRows(accessToken);
+function parseUpdatedRowNumbers(appendResult, rowCount) {
+  const updatedRange = String(appendResult?.updates?.updatedRange || '');
+  const match = /![A-Z]+(\d+)(?::[A-Z]+(\d+))?$/i.exec(updatedRange);
+  if (!match) return [];
+  const startRow = parseInt(match[1], 10);
+  const endRow = match[2] ? parseInt(match[2], 10) : startRow + Math.max(0, rowCount - 1);
+  if (Number.isNaN(startRow) || startRow < 1) return [];
 
-  // Falls Tabelle komplett leer ist: Kopfzeile automatisch anlegen
-  if (rows.length === 0) {
-    await appendRawRow(accessToken, HEADER_ROW);
-    rows.push(HEADER_ROW);
+  const nums = [];
+  for (let r = startRow; r <= endRow; r++) {
+    nums.push(r);
   }
+  return nums;
+}
 
-  // Prüfen, ob diese Stripe Session oder Gutscheinnummer schon eingetragen wurde (Idempotenz)
-  for (let i = 1; i < rows.length; i++) {
-    const row = rows[i];
-    const existingCode = row[0] || '';
-    const existingReceipt = row[9] || '';
-    const existingSessionId = row[10] || '';
-
-    if (
-      (stripeSessionId && existingSessionId === stripeSessionId) ||
-      (voucherCode && existingCode === voucherCode)
-    ) {
-      return {
-        alreadyRecorded: true,
-        sheetsSaved: true,
-        receiptNumber: existingReceipt || `HE-B-${year}-${String(i).padStart(4, '0')}`,
-        status: row[1] || 'Offen',
-      };
-    }
-  }
-
-  // Fortlaufende Belegnummer für das aktuelle Jahr berechnen (z. B. HE-B-2026-0001)
-  const yearPrefix = `HE-B-${year}-`;
-  let maxSeq = 0;
-  for (let i = 1; i < rows.length; i++) {
-    const rNum = rows[i][9] || '';
-    if (rNum.startsWith(yearPrefix)) {
-      const parsed = parseInt(rNum.slice(yearPrefix.length), 10);
-      if (!Number.isNaN(parsed) && parsed > maxSeq) {
-        maxSeq = parsed;
-      }
-    }
-  }
-  const receiptNumber = `${yearPrefix}${String(maxSeq + 1).padStart(4, '0')}`;
-
-  const newRow = [
-    sanitizeForSheet(voucherCode),
-    'Offen',
-    sanitizeForSheet(issuedDate),
-    sanitizeForSheet(expiryDate),
-    sanitizeForSheet(recipientName || '—'),
-    sanitizeForSheet(senderName || '—'),
-    sanitizeForSheet(buyerName || '—'),
-    sanitizeForSheet(buyerEmail || '—'),
-    sanitizeForSheet(amountFormatted),
-    receiptNumber,
-    sanitizeForSheet(stripeSessionId || ''),
-    sanitizeForSheet(paymentIntentId || ''),
-    '',
-  ];
-
-  await appendRawRow(accessToken, newRow);
-
-  return {
-    alreadyRecorded: false,
-    sheetsSaved: true,
-    receiptNumber,
-    status: 'Offen',
-  };
+function formatBerlinTimestamp(date = new Date()) {
+  return new Intl.DateTimeFormat('de-DE', {
+    timeZone: 'Europe/Berlin',
+    dateStyle: 'short',
+    timeStyle: 'short',
+  }).format(date);
 }
 
 /**
- * Speichert 1 bis 5 verkaufte Gutscheine einer Bestellung idempotent in einem Rutsch
- * in Google Sheets (eine eigene Zeile pro Gutscheinnummer, gemeinsame Belegnummer).
+ * Speichert 1 bis 5 verkaufte Gutscheine einer Bestellung idempotent und race-sicher
+ * in Google Sheets, BEVOR die Bestätigungs-E-Mail versendet wird:
+ * - Im Produktions-/Live-Betrieb schlägt ein fehlendes Google-Sheets-Setup hart fehl (kein stiller Datenverlust).
+ * - Parallele Käufe erhalten über die atomare Zeilenposition (`updatedRange`) garantiert eindeutige Belegnummern.
+ * - Spalte N protokolliert den E-Mail-Versandstatus ("Ausstehend" -> "Versendet am ..."), sodass
+ *   Stripe-Webhook-Retries bei kurzzeitigem SMTP-Ausfall die E-Mail nachholen, ohne Tabellenzeilen zu duplizieren.
  */
 async function recordMultipleVoucherSales({
   vouchers = [],
@@ -345,12 +335,19 @@ async function recordMultipleVoucherSales({
   const year = getGermanYear(issueDateObj);
 
   if (!isSheetsConfigured()) {
-    console.warn('[sheets] Google Sheets ist noch nicht konfiguriert – verwende Fallback-Belegnummer.');
+    if (isProductionEnvironment()) {
+      throw new Error(
+        'Google Sheets ist im Live-Betrieb nicht konfiguriert – Verarbeitung abgebrochen, damit Stripe das Event wiederholt.'
+      );
+    }
+    console.warn('[sheets] Google Sheets ist noch nicht konfiguriert – verwende lokalen Test-Fallback.');
     const fallbackSuffix = stripeSessionId ? stripeSessionId.slice(-6).toUpperCase() : 'LOCAL1';
     return {
       alreadyRecorded: false,
+      emailAlreadySent: false,
       sheetsSaved: false,
       receiptNumber: precomputedReceiptNumber || `HE-B-${year}-${fallbackSuffix}`,
+      rowNumbers: [],
     };
   }
 
@@ -363,31 +360,50 @@ async function recordMultipleVoucherSales({
   }
 
   const codesSet = new Set(vouchers.map((v) => v.voucherCode).filter(Boolean));
+  const existingMatchedRows = [];
+  let firstMatchRow = null;
+
   for (let i = 1; i < rows.length; i++) {
     const row = rows[i];
     const existingCode = row[0] || '';
-    const existingReceipt = row[9] || '';
     const existingSessionId = row[10] || '';
 
     if (
       (stripeSessionId && existingSessionId === stripeSessionId) ||
       (existingCode && codesSet.has(existingCode))
     ) {
-      return {
-        alreadyRecorded: true,
-        sheetsSaved: true,
-        receiptNumber: existingReceipt || precomputedReceiptNumber || `HE-B-${year}-${String(i).padStart(4, '0')}`,
-        status: row[1] || 'Offen',
-      };
+      if (!firstMatchRow) firstMatchRow = row;
+      existingMatchedRows.push(i + 1);
     }
   }
 
+  if (firstMatchRow) {
+    const emailStatus = String(firstMatchRow[13] || '').trim();
+    // Ältere Bestandszeilen (ohne Spalte N) sowie bereits versendete Zeilen gelten als abgeschlossen;
+    // nur Zeilen mit "Ausstehend" hatten einen abgebrochenen Mailversand und sollen beim Retry erneut senden.
+    const emailAlreadySent = emailStatus !== 'Ausstehend';
+
+    return {
+      alreadyRecorded: true,
+      emailAlreadySent,
+      sheetsSaved: true,
+      receiptNumber:
+        firstMatchRow[9] ||
+        precomputedReceiptNumber ||
+        `HE-B-${year}-${String(existingMatchedRows[0]).padStart(4, '0')}`,
+      rowNumbers: existingMatchedRows,
+      status: firstMatchRow[1] || 'Offen',
+    };
+  }
+
+  const yearPrefix = `HE-B-${year}-`;
+  let tentativeSeq = 1;
   let receiptNumber = precomputedReceiptNumber;
+
   if (!receiptNumber) {
-    const yearPrefix = `HE-B-${year}-`;
     let maxSeq = 0;
     for (let i = 1; i < rows.length; i++) {
-      const rNum = rows[i][9] || '';
+      const rNum = String(rows[i][9] || '').trim();
       if (rNum.startsWith(yearPrefix)) {
         const parsed = parseInt(rNum.slice(yearPrefix.length), 10);
         if (!Number.isNaN(parsed) && parsed > maxSeq) {
@@ -395,7 +411,8 @@ async function recordMultipleVoucherSales({
         }
       }
     }
-    receiptNumber = `${yearPrefix}${String(maxSeq + 1).padStart(4, '0')}`;
+    tentativeSeq = maxSeq + 1;
+    receiptNumber = `${yearPrefix}${String(tentativeSeq).padStart(4, '0')}`;
   }
 
   const newRows = vouchers.map((v) => [
@@ -412,18 +429,117 @@ async function recordMultipleVoucherSales({
     sanitizeForSheet(stripeSessionId || ''),
     sanitizeForSheet(paymentIntentId || ''),
     '',
+    'Ausstehend',
   ]);
 
+  let rowNumbers = [];
   if (newRows.length > 0) {
-    await appendRawRows(accessToken, newRows);
+    const appendRes = await appendRawRows(accessToken, newRows);
+    rowNumbers = parseUpdatedRowNumbers(appendRes, newRows.length);
+  }
+
+  // Nachkontrolle anhand der atomaren Zeilenposition (verhindert doppelte Rechnungsnummern & Doppel-Webhooks)
+  if (!precomputedReceiptNumber && rowNumbers.length > 0 && rowNumbers[0] > 2) {
+    const startRow = rowNumbers[0];
+    const endRow = rowNumbers[rowNumbers.length - 1];
+    const { tabName } = getSheetConfig();
+    const priorRows = await readSheetRange(accessToken, `J1:K${startRow - 1}`);
+
+    const competingOrders = new Set();
+    let maxPriorSeq = 0;
+
+    for (let i = 1; i < priorRows.length; i++) {
+      const priorReceipt = String(priorRows[i]?.[0] || '').trim();
+      const priorSession = String(priorRows[i]?.[1] || '').trim();
+
+      // Falls derselbe Stripe-Webhook exakt zeitgleich doppelt ankam: früherer Eintrag gewinnt
+      if (stripeSessionId && priorSession === stripeSessionId) {
+        await batchUpdateValues(
+          accessToken,
+          rowNumbers.map((r) => ({
+            range: `${tabName}!B${r}:N${r}`,
+            values: [
+              [
+                'Storniert / Duplikat',
+                sanitizeForSheet(issuedDate),
+                sanitizeForSheet(expiryDate),
+                '—',
+                '—',
+                '—',
+                '—',
+                '—',
+                priorReceipt || receiptNumber,
+                sanitizeForSheet(stripeSessionId),
+                sanitizeForSheet(paymentIntentId || ''),
+                'Automatisches Webhook-Duplikat verworfen',
+                'Übersprungen',
+              ],
+            ],
+          }))
+        );
+
+        return {
+          alreadyRecorded: true,
+          emailAlreadySent: true,
+          sheetsSaved: true,
+          receiptNumber: priorReceipt || receiptNumber,
+          rowNumbers: [],
+          status: 'Offen',
+        };
+      }
+
+      if (priorReceipt.startsWith(yearPrefix)) {
+        const parsed = parseInt(priorReceipt.slice(yearPrefix.length), 10);
+        if (!Number.isNaN(parsed)) {
+          if (parsed > maxPriorSeq) maxPriorSeq = parsed;
+          if (parsed >= tentativeSeq) {
+            competingOrders.add(priorSession || `row_${i + 1}`);
+          }
+        }
+      }
+    }
+
+    if (competingOrders.size > 0) {
+      const resolvedSeq = Math.max(tentativeSeq + competingOrders.size, maxPriorSeq + 1);
+      receiptNumber = `${yearPrefix}${String(resolvedSeq).padStart(4, '0')}`;
+      await batchUpdateValues(accessToken, [
+        {
+          range: `${tabName}!J${startRow}:J${endRow}`,
+          values: rowNumbers.map(() => [receiptNumber]),
+        },
+      ]);
+    }
   }
 
   return {
     alreadyRecorded: false,
+    emailAlreadySent: false,
     sheetsSaved: true,
     receiptNumber,
+    rowNumbers,
     status: 'Offen',
   };
+}
+
+/**
+ * Quittiert in Spalte N den erfolgreichen (oder nicht benötigten) E-Mail-Versand.
+ */
+async function markVoucherEmailStatus({ rowNumbers = [], statusText = '' }) {
+  if (!isSheetsConfigured() || !Array.isArray(rowNumbers) || rowNumbers.length === 0) {
+    return;
+  }
+
+  const label = statusText || `Versendet am ${formatBerlinTimestamp()}`;
+  const accessToken = await getGoogleAccessToken();
+  const { tabName } = getSheetConfig();
+
+  await batchUpdateValues(
+    accessToken,
+    rowNumbers.map((rowNum) => ({
+      range: `${tabName}!N${rowNum}`,
+      values: [[sanitizeForSheet(label)]],
+    }))
+  );
 }
 
 /**
@@ -440,15 +556,22 @@ async function markVoucherRefunded({
   refundReason = '',
 }) {
   if (!isSheetsConfigured()) {
+    if (isProductionEnvironment()) {
+      throw new Error(
+        'Google Sheets ist im Live-Betrieb nicht konfiguriert – Storno-Update fehlgeschlagen.'
+      );
+    }
     console.warn('[sheets] Google Sheets nicht konfiguriert – Storno-Update übersprungen.');
     return { updated: false, updatedCount: 0 };
   }
 
   const accessToken = await getGoogleAccessToken();
   const rows = await readAllRows(accessToken);
-  const { spreadsheetId, tabName } = getSheetConfig();
+  const { tabName } = getSheetConfig();
 
+  const batchEntries = [];
   let updatedCount = 0;
+  const timestamp = formatBerlinTimestamp();
 
   for (let i = 1; i < rows.length; i++) {
     const row = rows[i];
@@ -459,117 +582,41 @@ async function markVoucherRefunded({
     const matchesSession = stripeSessionId && rowSessionId === stripeSessionId;
 
     if (matchesPi || matchesSession) {
+      // Ignoriere verworfene Webhook-Duplikatzeilen
+      if (String(row[1] || '').includes('Duplikat')) continue;
+
       const rowNumber = i + 1;
       const existingNote = row[12] ? `${row[12]} | ` : '';
-      const timestamp = new Intl.DateTimeFormat('de-DE', {
-        timeZone: 'Europe/Berlin',
-        dateStyle: 'short',
-        timeStyle: 'short',
-      }).format(new Date());
 
       if (isFullRefund) {
         const note = `${existingNote}Erstattet via Stripe am ${timestamp}${refundReason ? ` (${refundReason})` : ''}`;
-        const statusRange = encodeURIComponent(`${tabName}!B${rowNumber}`);
-        const noteRange = encodeURIComponent(`${tabName}!M${rowNumber}`);
-
-        await fetch(
-          `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${statusRange}?valueInputOption=RAW`,
+        batchEntries.push(
           {
-            method: 'PUT',
-            headers: {
-              Authorization: `Bearer ${accessToken}`,
-              'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({ values: [['Storniert / Erstattet']] }),
-          }
-        );
-
-        await fetch(
-          `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${noteRange}?valueInputOption=RAW`,
+            range: `${tabName}!B${rowNumber}`,
+            values: [['Storniert / Erstattet']],
+          },
           {
-            method: 'PUT',
-            headers: {
-              Authorization: `Bearer ${accessToken}`,
-              'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({ values: [[sanitizeForSheet(note)]] }),
+            range: `${tabName}!M${rowNumber}`,
+            values: [[sanitizeForSheet(note)]],
           }
         );
       } else {
         const partialNote = `${existingNote}Teilerstattung (${refundAmountFormatted || 'Stripe'}) am ${timestamp} – bitte stornierten Einzelgutschein prüfen`;
-        const noteRange = encodeURIComponent(`${tabName}!M${rowNumber}`);
-
-        await fetch(
-          `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${noteRange}?valueInputOption=RAW`,
-          {
-            method: 'PUT',
-            headers: {
-              Authorization: `Bearer ${accessToken}`,
-              'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({ values: [[sanitizeForSheet(partialNote)]] }),
-          }
-        );
+        batchEntries.push({
+          range: `${tabName}!M${rowNumber}`,
+          values: [[sanitizeForSheet(partialNote)]],
+        });
       }
 
       updatedCount++;
     }
   }
 
+  if (batchEntries.length > 0) {
+    await batchUpdateValues(accessToken, batchEntries);
+  }
+
   return { updated: updatedCount > 0, updatedCount };
-}
-
-/**
- * Prüft vorab lesend, ob eine Stripe-Session bereits verarbeitet wurde,
- * und ermittelt die nächste freie Belegnummer für das Jahr.
- */
-async function prepareVoucherRecord({ voucherCode, stripeSessionId, issueDateObj = new Date() }) {
-  const year = getGermanYear(issueDateObj);
-
-  if (!isSheetsConfigured()) {
-    const fallbackSuffix = stripeSessionId ? stripeSessionId.slice(-6).toUpperCase() : 'LOCAL1';
-    return {
-      alreadyRecorded: false,
-      sheetsConfigured: false,
-      receiptNumber: `HE-B-${year}-${fallbackSuffix}`,
-    };
-  }
-
-  const accessToken = await getGoogleAccessToken();
-  const rows = await readAllRows(accessToken);
-
-  for (let i = 1; i < rows.length; i++) {
-    const row = rows[i];
-    if (
-      (stripeSessionId && row[10] === stripeSessionId) ||
-      (voucherCode && row[0] === voucherCode)
-    ) {
-      return {
-        alreadyRecorded: true,
-        sheetsConfigured: true,
-        receiptNumber: row[9] || `HE-B-${year}-${String(i).padStart(4, '0')}`,
-        status: row[1] || 'Offen',
-      };
-    }
-  }
-
-  const yearPrefix = `HE-B-${year}-`;
-  let maxSeq = 0;
-  for (let i = 1; i < rows.length; i++) {
-    const rNum = rows[i][9] || '';
-    if (rNum.startsWith(yearPrefix)) {
-      const parsed = parseInt(rNum.slice(yearPrefix.length), 10);
-      if (!Number.isNaN(parsed) && parsed > maxSeq) {
-        maxSeq = parsed;
-      }
-    }
-  }
-
-  return {
-    alreadyRecorded: false,
-    sheetsConfigured: true,
-    receiptNumber: `${yearPrefix}${String(maxSeq + 1).padStart(4, '0')}`,
-  };
 }
 
 /**
@@ -631,7 +678,7 @@ function mapRowToVoucher(row, rowNumber) {
 }
 
 /**
- * Sucht einen Gutschein anhand seiner Gutscheinnummer (für den Handy-Scanner).
+ * Sucht einen Gutschein anhand seiner Gutscheinnummer (für den Handy-Scanner & Status-Check).
  */
 async function findVoucherByCode(voucherCode) {
   if (!isSheetsConfigured()) {
@@ -652,6 +699,8 @@ async function findVoucherByCode(voucherCode) {
 
   for (let i = 1; i < rows.length; i++) {
     const row = rows[i];
+    if (String(row[1] || '').includes('Duplikat')) continue;
+
     const rowCode = String(row[0] || '')
       .replace(/^'+/, '')
       .trim()
@@ -669,7 +718,44 @@ async function findVoucherByCode(voucherCode) {
 }
 
 /**
- * Aktualisiert den Einlösestatus eines Gutscheins in Google Sheets
+ * Liest den aktuellen Tabellen-Status für mehrere Gutscheincodes in einem einzigen Read-Aufruf
+ * (z. B. um bei Mehrfachbestellungen einzel-stornierte Gutscheine im Download-Endpunkt zu sperren).
+ */
+async function getVoucherStatusesByCodes(voucherCodes = []) {
+  const statusMap = new Map();
+  if (!isSheetsConfigured() || !Array.isArray(voucherCodes) || voucherCodes.length === 0) {
+    return statusMap;
+  }
+
+  const targets = new Set(
+    voucherCodes
+      .map((c) => String(c || '').replace(/^'+/, '').trim().toUpperCase())
+      .filter(Boolean)
+  );
+  if (targets.size === 0) return statusMap;
+
+  const accessToken = await getGoogleAccessToken();
+  const rows = await readAllRows(accessToken);
+
+  for (let i = 1; i < rows.length; i++) {
+    const row = rows[i];
+    if (String(row[1] || '').includes('Duplikat')) continue;
+
+    const rowCode = String(row[0] || '')
+      .replace(/^'+/, '')
+      .trim()
+      .toUpperCase();
+
+    if (targets.has(rowCode)) {
+      statusMap.set(rowCode, mapRowToVoucher(row, i + 1));
+    }
+  }
+
+  return statusMap;
+}
+
+/**
+ * Aktualisiert den Einlösestatus eines Gutscheins atomar in Google Sheets
  * ("redeem" -> Status "Eingelöst", "reopen" -> Status "Offen").
  */
 async function updateVoucherRedemptionStatus({ voucherCode, action = 'redeem', customNote = '' }) {
@@ -684,10 +770,12 @@ async function updateVoucherRedemptionStatus({ voucherCode, action = 'redeem', c
 
   const accessToken = await getGoogleAccessToken();
   const rows = await readAllRows(accessToken);
-  const { spreadsheetId, tabName } = getSheetConfig();
+  const { tabName } = getSheetConfig();
 
   for (let i = 1; i < rows.length; i++) {
     const row = rows[i];
+    if (String(row[1] || '').includes('Duplikat')) continue;
+
     const rowCode = String(row[0] || '')
       .replace(/^'+/, '')
       .trim()
@@ -704,11 +792,7 @@ async function updateVoucherRedemptionStatus({ voucherCode, action = 'redeem', c
         };
       }
 
-      const timestamp = new Intl.DateTimeFormat('de-DE', {
-        timeZone: 'Europe/Berlin',
-        dateStyle: 'short',
-        timeStyle: 'short',
-      }).format(new Date());
+      const timestamp = formatBerlinTimestamp();
 
       let nextStatus = 'Eingelöst';
       let nextNote = '';
@@ -732,38 +816,16 @@ async function updateVoucherRedemptionStatus({ voucherCode, action = 'redeem', c
       }
 
       const rowNumber = i + 1;
-      const statusRange = encodeURIComponent(`${tabName}!B${rowNumber}`);
-      const noteRange = encodeURIComponent(`${tabName}!M${rowNumber}`);
-
-      const statusRes = await fetch(
-        `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${statusRange}?valueInputOption=RAW`,
+      await batchUpdateValues(accessToken, [
         {
-          method: 'PUT',
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({ values: [[nextStatus]] }),
-        }
-      );
-      if (!statusRes.ok) {
-        throw new Error(`Fehler beim Status-Update (${statusRes.status})`);
-      }
-
-      const noteRes = await fetch(
-        `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${noteRange}?valueInputOption=RAW`,
+          range: `${tabName}!B${rowNumber}`,
+          values: [[nextStatus]],
+        },
         {
-          method: 'PUT',
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({ values: [[sanitizeForSheet(nextNote)]] }),
-        }
-      );
-      if (!noteRes.ok) {
-        throw new Error(`Fehler beim Notiz-Update (${noteRes.status})`);
-      }
+          range: `${tabName}!M${rowNumber}`,
+          values: [[sanitizeForSheet(nextNote)]],
+        },
+      ]);
 
       const updatedRow = [...row];
       updatedRow[1] = nextStatus;
@@ -785,11 +847,13 @@ async function updateVoucherRedemptionStatus({ voucherCode, action = 'redeem', c
 
 module.exports = {
   isSheetsConfigured,
-  prepareVoucherRecord,
-  recordVoucherSale,
+  isProductionEnvironment,
   recordMultipleVoucherSales,
+  markVoucherEmailStatus,
   markVoucherRefunded,
   findVoucherByCode,
+  getVoucherStatusesByCodes,
   updateVoucherRedemptionStatus,
   isGermanDateExpired,
+  resetSheetsCachesForTests,
 };
