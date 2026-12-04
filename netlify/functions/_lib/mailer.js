@@ -32,7 +32,11 @@ function createTransporter({ fastFail = false } = {}) {
           greetingTimeout: 4000,
           socketTimeout: 6000,
         }
-      : {}),
+      : {
+          connectionTimeout: 8000,
+          greetingTimeout: 8000,
+          socketTimeout: 18000,
+        }),
     auth: {
       user: cleanEnv(process.env.SMTP_USER),
       pass: String(process.env.SMTP_PASS || '').replace(/^["']|["']$/g, ''),
@@ -45,7 +49,8 @@ function escapeHtml(str) {
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 /**
@@ -249,13 +254,25 @@ Vollständige AGB & Muster-Widerrufsformular: https://hall-escape.de/agb.html
   });
 
   if (notifyTo && notifyTo.toLowerCase() !== buyerEmail.toLowerCase()) {
+    // Nur den schlanken Kaufbeleg (~25 KB) für die Buchhaltung anhängen statt alle großen
+    // Gutschein-PDFs ein zweites Mal hochzuladen (verhindert ~20 MB Upload & Webhook-Timeouts).
+    const adminAttachments = invoicePdfBuffer
+      ? [
+          {
+            filename: `Hall-Escape-Kaufbeleg-${receiptNumber}.pdf`,
+            content: invoicePdfBuffer,
+            contentType: 'application/pdf',
+          },
+        ]
+      : [];
+
     try {
       await transporter.sendMail({
         from: fromAddress,
         to: notifyTo,
         subject: `[Verkauf] ${vouchers.length}x Gutschein (${amountFormatted}) – ${codesSummary}`,
-        text: `Neue Gutschein-Bestellung (${vouchers.length} Stück)!\n\n${voucherLinesText}\nBelegnummer:     ${receiptNumber}\nAusgestellt am:  ${issuedDate}\nGültig bis:      ${expiryDate}\nKäufer:          ${buyerName || '—'} (${buyerEmail})\nGesamtbetrag:    ${amountFormatted}\n\nAlle Gutscheine wurden in Google Sheets eingetragen und per E-Mail an den Kunden verschickt.`,
-        attachments,
+        text: `Neue Gutschein-Bestellung (${vouchers.length} Stück)!\n\n${voucherLinesText}\nBelegnummer:     ${receiptNumber}\nAusgestellt am:  ${issuedDate}\nGültig bis:      ${expiryDate}\nKäufer:          ${buyerName || '—'} (${buyerEmail})\nGesamtbetrag:    ${amountFormatted}${downloadUrl ? `\nOnline-Ansicht:  ${downloadUrl}` : ''}\n\nAlle Gutscheine wurden in Google Sheets eingetragen und per E-Mail an den Kunden verschickt.`,
+        attachments: adminAttachments,
       });
     } catch (adminErr) {
       console.warn('[mailer] Interne Benachrichtigungsmail fehlgeschlagen:', adminErr.message);

@@ -9,6 +9,7 @@ const { sendAdminAlertEmail } = require('./_lib/mailer');
 const JSON_HEADERS = {
   'Content-Type': 'application/json; charset=utf-8',
   'Cache-Control': 'no-store',
+  'X-Content-Type-Options': 'nosniff',
 };
 
 const MAX_VOUCHERS_PER_ORDER = 5;
@@ -102,7 +103,7 @@ exports.handler = async (event) => {
     };
   }
 
-  const rl = checkRateLimit(event, {
+  const rl = await checkRateLimit(event, {
     namespace: 'create-checkout',
     maxRequests: 10,
     windowMs: 10 * 60 * 1000,
