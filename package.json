@@ -22,7 +22,7 @@
   },
   "homepage": "https://github.com/FranzBuehl/hallEscape#readme",
   "devDependencies": {
-    "tailwindcss": "^3.4.19"
+    "tailwindcss": "^4.3.5"
   },
   "dependencies": {
     "@netlify/blobs": "^11.1.12",
