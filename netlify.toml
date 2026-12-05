@@ -1,7 +1,7 @@
 # Netlify Konfigurationsdatei für Hall Escape
 
 [build]
-  command = "npm run build"
+  command = "npm run build:css && npm test && node scripts/build-dist.js"
   publish = "dist"
 
 [build.environment]
@@ -93,4 +93,4 @@
     # HTTPS Erzwingung (HSTS)
     Strict-Transport-Security = "max-age=31536000; includeSubDomains; preload"
     # Strikte Content Security Policy ohne 'unsafe-inline' für Skripte
-    Content-Security-Policy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none';"
+    Content-Security-Policy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none';"

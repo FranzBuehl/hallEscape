@@ -13,11 +13,12 @@ const {
 const JSON_HEADERS = {
   'Content-Type': 'application/json; charset=utf-8',
   'Cache-Control': 'private, no-store',
+  'X-Content-Type-Options': 'nosniff',
 };
 
-const MIN_ADMIN_SECRET_LENGTH = 8;
+const MIN_ADMIN_SECRET_LENGTH = 12;
 const SESSION_COOKIE_NAME = 'he_admin_session';
-const SESSION_MAX_AGE_SECONDS = 30 * 24 * 60 * 60; // 30 Tage
+const SESSION_MAX_AGE_SECONDS = 7 * 24 * 60 * 60; // 7 Tage
 const SCRYPT_SALT = crypto.createHash('sha256').update('hall-escape-admin-scrypt-v1').digest();
 
 let cachedExpectedSecretDigest = null;
@@ -53,18 +54,28 @@ function verifyAdminSecret(providedSecret, expectedSecret) {
 }
 
 function isSecureRequest(event = {}) {
+  if (process.env.CONTEXT === 'production') return true;
   const proto = String(getHeaderCaseInsensitive(event.headers, 'x-forwarded-proto') || '').toLowerCase();
   if (proto === 'https') return true;
   if (proto === 'http') return false;
   const origin = String(getHeaderCaseInsensitive(event.headers, 'origin') || '').toLowerCase();
   if (origin.startsWith('http://localhost') || origin.startsWith('http://127.0.0.1')) return false;
-  return Boolean(process.env.CONTEXT === 'production' || (process.env.URL || '').startsWith('https://'));
+  return Boolean((process.env.URL || '').startsWith('https://'));
+}
+
+/**
+ * Optionale Sitzungs-Version (Env ADMIN_SESSION_VERSION): Wird der Wert geändert
+ * (z. B. bei Verlust des Scanner-Handys), sind sofort alle bestehenden Sessions
+ * ungültig – ohne dass das ADMIN_SECRET gewechselt werden muss.
+ */
+function getSessionVersion() {
+  return String(process.env.ADMIN_SESSION_VERSION || '1').trim() || '1';
 }
 
 function signSessionPayload(payload, configuredSecret) {
   return crypto
     .createHmac('sha256', `he-session-key:${configuredSecret}`)
-    .update(`he-admin-session-v1:${payload}`)
+    .update(`he-admin-session-v1:${getSessionVersion()}:${payload}`)
     .digest('hex');
 }
 
@@ -184,6 +195,15 @@ exports.handler = async (event) => {
     }
 
     if (parsedPostBody && parsedPostBody.action === 'logout') {
+      const requestedWith = getHeaderCaseInsensitive(event.headers, 'x-requested-with').trim();
+      if (requestedWith !== 'HallEscapeAdmin') {
+        return {
+          statusCode: 403,
+          headers: JSON_HEADERS,
+          body: JSON.stringify({ error: 'Ungültige Anfrage.' }),
+        };
+      }
+
       return {
         statusCode: 200,
         headers: {
@@ -229,8 +249,8 @@ exports.handler = async (event) => {
 
     if (!verifyAdminSecret(providedSecret, configuredSecret)) {
       const failState = await recordFailedAttempt(event);
-      // Steigende Verzögerung (400 ms bis 1600 ms) bremst automatisierte Skripte zusätzlich aus
-      await sleep(Math.min(1600, failState.attempts * 400));
+      // Steigende Verzögerung (400 ms bis 1600 ms, bzw. 2000 ms bei globalem Tarpit-Druck)
+      await sleep(failState.tarpitDelayMs || Math.min(1600, failState.attempts * 400));
 
       if (failState.locked) {
         return {
@@ -333,6 +353,7 @@ exports.handler = async (event) => {
       voucherCode: code,
       action,
       customNote,
+      event,
     });
 
     if (!updateResult.updated) {

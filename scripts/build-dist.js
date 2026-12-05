@@ -19,21 +19,59 @@ const PUBLIC_FILES = [
   'sitemap.xml',
 ];
 
+// Dateien, in denen Preis- und Steuerangaben zur Build-Zeit synchronisiert werden
+const CONFIG_SYNCED_FILES = new Set(['index.html', 'gutschein.html', 'agb.html']);
+
 // Explizite Whitelist öffentlicher statischer Asset-Ordner
 const PUBLIC_DIRS = ['assets'];
 
 function injectVoucherConfigIntoHtml(htmlContent) {
   const rawPrice = parseInt(process.env.VOUCHER_PRICE_CENTS || '6000', 10);
   const priceCents = !Number.isNaN(rawPrice) && rawPrice >= 100 ? rawPrice : 6000;
-  const taxMode = String(process.env.TAX_MODE || 'kleinunternehmer')
-    .trim()
-    .toLowerCase() === 'ust_19'
-    ? 'ust_19'
-    : 'kleinunternehmer';
+  const taxMode =
+    String(process.env.TAX_MODE || 'kleinunternehmer').trim().toLowerCase() === 'ust_19'
+      ? 'ust_19'
+      : 'kleinunternehmer';
+
+  const isWholeEuro = priceCents % 100 === 0;
+  const shortEuro = isWholeEuro
+    ? `${priceCents / 100} €`
+    : `${(priceCents / 100).toFixed(2).replace('.', ',')} €`;
+  const schemaPrice = (priceCents / 100).toFixed(2);
+  const perPersonMin = Math.round(priceCents / 100 / 5);
+  const perPersonMax = Math.round(priceCents / 100 / 4);
+
+  const shortTaxNote =
+    taxMode === 'ust_19'
+      ? 'Endpreis inkl. 19 % MwSt.'
+      : 'Endpreis gem. § 19 UStG (umsatzsteuerfrei)';
+
+  const agbTaxClause =
+    taxMode === 'ust_19'
+      ? '(1) Alle angegebenen Preise sind Endpreise in Euro inklusive der gesetzlichen Umsatzsteuer (19 % MwSt.).'
+      : '(1) Alle angegebenen Preise sind Endpreise in Euro. Gemäß § 19 UStG (Kleinunternehmerregelung) wird keine Umsatzsteuer erhoben und nicht ausgewiesen.';
 
   return htmlContent
     .replace(/data-unit-price-cents="[^"]*"/, `data-unit-price-cents="${priceCents}"`)
-    .replace(/data-tax-mode="[^"]*"/, `data-tax-mode="${taxMode}"`);
+    .replace(/data-tax-mode="[^"]*"/, `data-tax-mode="${taxMode}"`)
+    .replace(/\(60 € pro Team\)/g, `(${shortEuro} pro Team)`)
+    .replace(/60 € Festpreis/g, `${shortEuro} Festpreis`)
+    .replace(/"priceRange":\s*"60 €"/g, `"priceRange": "${shortEuro}"`)
+    .replace(/"price":\s*"60\.00"/g, `"price": "${schemaPrice}"`)
+    .replace(
+      />60 € <span class="text-xs font-normal text-slate-300">pro Gruppe<\/span>/g,
+      `>${shortEuro} <span class="text-xs font-normal text-slate-300">pro Gruppe</span>`
+    )
+    .replace(/>60 €<\/span>/g, `>${shortEuro}</span>`)
+    .replace(
+      /12 bis 15 € pro Person bei vier bis fünf Spielern/g,
+      `${perPersonMin} bis ${perPersonMax} € pro Person bei vier bis fünf Spielern`
+    )
+    .replace(/Endpreis gem\. § 19 UStG \(umsatzsteuerfrei\)/g, shortTaxNote)
+    .replace(
+      /\(1\) Alle angegebenen Preise sind Endpreise in Euro\. Gemäß § 19 UStG \(Kleinunternehmerregelung\) wird keine Umsatzsteuer erhoben und nicht ausgewiesen\./g,
+      agbTaxClause
+    );
 }
 
 function buildDist() {
@@ -46,7 +84,7 @@ function buildDist() {
       throw new Error(`Öffentliche Pflichtdatei fehlt beim Build: ${file}`);
     }
     const dest = path.join(DIST_DIR, file);
-    if (file === 'gutschein.html') {
+    if (CONFIG_SYNCED_FILES.has(file)) {
       const syncedHtml = injectVoucherConfigIntoHtml(fs.readFileSync(src, 'utf8'));
       fs.writeFileSync(dest, syncedHtml, 'utf8');
     } else {

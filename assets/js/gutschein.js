@@ -36,6 +36,7 @@
 
   if (previewIssuedDate) {
     previewIssuedDate.textContent = new Intl.DateTimeFormat('de-DE', {
+      timeZone: 'Europe/Berlin',
       day: '2-digit',
       month: '2-digit',
       year: 'numeric',
@@ -271,32 +272,6 @@
       voucherBuySpinner.classList.add('hidden');
     }
   });
-
-  // Mobiles Menü (Öffnen, Schließen & Schließen bei Link-Klick)
-  const mobileMenuBtn = document.getElementById('mobileMenuBtn');
-  const mobileNav = document.getElementById('mobileNav');
-  const menuIconClosed = document.getElementById('menuIconClosed');
-  const menuIconOpen = document.getElementById('menuIconOpen');
-  if (mobileMenuBtn && mobileNav) {
-    const toggleMenu = () => {
-      const isHidden = mobileNav.classList.contains('hidden');
-      mobileNav.classList.toggle('hidden', !isHidden);
-      if (menuIconClosed) menuIconClosed.classList.toggle('hidden', isHidden);
-      if (menuIconOpen) menuIconOpen.classList.toggle('hidden', !isHidden);
-      mobileMenuBtn.setAttribute('aria-expanded', isHidden ? 'true' : 'false');
-      mobileMenuBtn.setAttribute('aria-label', isHidden ? 'Menü schließen' : 'Menü öffnen');
-    };
-
-    mobileMenuBtn.addEventListener('click', toggleMenu);
-
-    document.querySelectorAll('.mobile-nav-link').forEach((link) => {
-      link.addEventListener('click', () => {
-        if (!mobileNav.classList.contains('hidden')) {
-          toggleMenu();
-        }
-      });
-    });
-  }
 
   syncSelectOptionLabels();
   syncTaxNote();

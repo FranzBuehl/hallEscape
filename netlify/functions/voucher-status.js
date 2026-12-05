@@ -1,16 +1,17 @@
 const { isValidVoucherCodeFormat } = require('./_lib/voucher-code');
-const { isSheetsConfigured, findVoucherByCode } = require('./_lib/sheets');
+const { isSheetsConfigured, findPublicVoucherStatusByCode } = require('./_lib/sheets');
 const { checkRateLimit } = require('./_lib/rate-limit');
 
 const JSON_HEADERS = {
   'Content-Type': 'application/json; charset=utf-8',
   'Cache-Control': 'no-store',
+  'X-Content-Type-Options': 'nosniff',
 };
 
 /**
  * Öffentlicher, datenschutzkonformer Read-Only-Check für einen gescannten Gutscheincode.
- * Gibt ausschließlich den Gültigkeitsstatus und das Ablaufdatum zurück –
- * KEINE personenbezogenen Daten (kein Käufername, keine E-Mail, kein Für/Von).
+ * Liest über einen 15-Sekunden-Cache ausschließlich die Spalten A:D (keine personenbezogenen Daten
+ * wie Käufername, E-Mail oder Für/Von im Speicher) und schont die Google-Sheets-API-Quota.
  */
 exports.handler = async (event) => {
   if (event.httpMethod !== 'GET') {
@@ -21,11 +22,11 @@ exports.handler = async (event) => {
     };
   }
 
-  const rl = checkRateLimit(event, {
+  const rl = await checkRateLimit(event, {
     namespace: 'voucher-status',
     maxRequests: 15,
     windowMs: 60 * 1000,
-    maxGlobalRequests: 120,
+    maxGlobalRequests: 45,
   });
   if (!rl.allowed) {
     return {
@@ -66,7 +67,7 @@ exports.handler = async (event) => {
   }
 
   try {
-    const result = await findVoucherByCode(rawCode);
+    const result = await findPublicVoucherStatusByCode(rawCode);
     if (!result.found) {
       return {
         statusCode: 200,

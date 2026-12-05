@@ -2,10 +2,33 @@
   const params = new URLSearchParams(window.location.search);
   const sessionId = (params.get('session_id') || '').trim();
 
+  const MAX_PENDING_AUTO_RETRIES = 3;
+  const PENDING_RETRY_DELAY_MS = 4000;
+  const MAX_INVOICE_SYNC_RETRIES = 2;
+  const INVOICE_SYNC_DELAY_MS = 3000;
+
+  let pendingAutoRetries = 0;
+  let pendingRetryTimer = null;
+  let invoiceSyncRetries = 0;
+  let invoiceSyncTimer = null;
+
   const stateLoading = document.getElementById('stateLoading');
   const stateSuccess = document.getElementById('stateSuccess');
   const statePending = document.getElementById('statePending');
   const stateError = document.getElementById('stateError');
+  const downloadInvoicePdfBtn = document.getElementById('downloadInvoicePdfBtn');
+  const downloadInvoiceBtnLabel = document.getElementById('downloadInvoiceBtnLabel');
+
+  function clearTimers() {
+    if (pendingRetryTimer) {
+      clearTimeout(pendingRetryTimer);
+      pendingRetryTimer = null;
+    }
+    if (invoiceSyncTimer) {
+      clearTimeout(invoiceSyncTimer);
+      invoiceSyncTimer = null;
+    }
+  }
 
   function showOnly(el) {
     [stateLoading, stateSuccess, statePending, stateError].forEach((node) => {
@@ -14,19 +37,61 @@
     el.classList.remove('hidden');
   }
 
-  async function checkVoucher() {
+  function updateInvoiceButton(data, baseDownloadUrl) {
+    if (!downloadInvoicePdfBtn) return;
+    if (data.invoiceAvailable) {
+      downloadInvoicePdfBtn.setAttribute('href', baseDownloadUrl + '&type=invoice');
+      if (downloadInvoiceBtnLabel) {
+        downloadInvoiceBtnLabel.textContent = data.receiptNumber
+          ? 'Kaufbeleg (' + data.receiptNumber + ') als PDF speichern'
+          : 'Kaufbeleg / Rechnung als PDF speichern';
+      }
+      downloadInvoicePdfBtn.classList.remove('hidden');
+    } else {
+      downloadInvoicePdfBtn.classList.add('hidden');
+    }
+  }
+
+  async function pollForInvoiceAvailability(baseDownloadUrl) {
+    if (invoiceSyncRetries >= MAX_INVOICE_SYNC_RETRIES) return;
+    invoiceSyncRetries += 1;
+
+    try {
+      const res = await fetch(baseDownloadUrl + '&format=json', {
+        headers: { Accept: 'application/json' },
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.paid && data.invoiceAvailable) {
+        updateInvoiceButton(data, baseDownloadUrl);
+        return;
+      }
+      if (invoiceSyncRetries < MAX_INVOICE_SYNC_RETRIES) {
+        invoiceSyncTimer = setTimeout(() => {
+          pollForInvoiceAvailability(baseDownloadUrl);
+        }, INVOICE_SYNC_DELAY_MS);
+      }
+    } catch (_) {}
+  }
+
+  async function checkVoucher({ isAutoRetry = false } = {}) {
+    clearTimers();
+
     if (!sessionId || !sessionId.startsWith('cs_')) {
       showOnly(stateError);
       return;
     }
 
-    showOnly(stateLoading);
+    if (!isAutoRetry) {
+      showOnly(stateLoading);
+    }
 
     try {
-      const res = await fetch(
-        '/.netlify/functions/download-voucher?session_id=' + encodeURIComponent(sessionId) + '&format=json',
-        { headers: { Accept: 'application/json' } }
-      );
+      const baseDownloadUrl =
+        '/.netlify/functions/download-voucher?session_id=' + encodeURIComponent(sessionId);
+      const res = await fetch(baseDownloadUrl + '&format=json', {
+        headers: { Accept: 'application/json' },
+      });
       const data = await res.json();
 
       if (!res.ok) {
@@ -37,9 +102,19 @@
       }
 
       if (!data.paid) {
-        document.getElementById('pendingMessage').textContent =
-          data.message || 'Deine Zahlung wird aktuell noch bestätigt.';
-        showOnly(statePending);
+        const baseMsg = data.message || 'Deine Zahlung wird aktuell noch bestätigt.';
+        if (pendingAutoRetries < MAX_PENDING_AUTO_RETRIES) {
+          pendingAutoRetries += 1;
+          document.getElementById('pendingMessage').textContent =
+            baseMsg + ' (Automatische Prüfung ' + pendingAutoRetries + '/' + MAX_PENDING_AUTO_RETRIES + ' läuft …)';
+          showOnly(statePending);
+          pendingRetryTimer = setTimeout(() => {
+            checkVoucher({ isAutoRetry: true });
+          }, PENDING_RETRY_DELAY_MS);
+        } else {
+          document.getElementById('pendingMessage').textContent = baseMsg;
+          showOnly(statePending);
+        }
         return;
       }
 
@@ -73,8 +148,6 @@
       document.getElementById('voucherDateDisplay').textContent =
         data.issuedDate + (data.expiryDate ? ' (gültig bis ' + data.expiryDate + ')' : '');
 
-      const baseDownloadUrl =
-        '/.netlify/functions/download-voucher?session_id=' + encodeURIComponent(sessionId);
       document.getElementById('downloadAllPdfBtn').setAttribute('href', baseDownloadUrl);
       document.getElementById('downloadAllBtnLabel').textContent =
         activeCount > 1
@@ -82,6 +155,13 @@
             ? 'Alle ' + activeCount + ' gültigen Gutscheine als PDF herunterladen'
             : 'Alle ' + vouchers.length + ' Gutscheine zusammen als PDF herunterladen'
           : 'Gutschein jetzt als PDF herunterladen';
+
+      updateInvoiceButton(data, baseDownloadUrl);
+      if (!data.invoiceAvailable && invoiceSyncRetries < MAX_INVOICE_SYNC_RETRIES) {
+        invoiceSyncTimer = setTimeout(() => {
+          pollForInvoiceAvailability(baseDownloadUrl);
+        }, INVOICE_SYNC_DELAY_MS);
+      }
 
       document.getElementById('voucherListHeadline').textContent = isMulti
         ? 'Deine ' + vouchers.length + ' Gutscheine (Einzel-Downloads)'
@@ -151,7 +231,7 @@
       });
 
       showOnly(stateSuccess);
-    } catch (err) {
+    } catch (_) {
       document.getElementById('errorMessage').textContent =
         'Verbindungsfehler beim Abrufen deiner Gutscheine. Bitte versuche es erneut oder prüfe dein E-Mail-Postfach.';
       showOnly(stateError);
@@ -160,7 +240,10 @@
 
   const retryBtn = document.getElementById('retryCheckBtn');
   if (retryBtn) {
-    retryBtn.addEventListener('click', checkVoucher);
+    retryBtn.addEventListener('click', () => {
+      pendingAutoRetries = 0;
+      checkVoucher({ isAutoRetry: false });
+    });
   }
 
   checkVoucher();

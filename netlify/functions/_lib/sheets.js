@@ -1,5 +1,6 @@
 const crypto = require('crypto');
 const { sanitizeForSheet, getGermanYear } = require('./voucher-code');
+const { acquireActionLock } = require('./rate-limit');
 
 /**
  * Spaltenstruktur im Google Sheet (Tab "Gutscheine", Zeile 1 = Überschriften):
@@ -64,11 +65,102 @@ let cachedGoogleToken = null;
 let cachedGoogleTokenExpiresAt = 0;
 let cachedGoogleTokenEmail = '';
 
+// Kurzzeit-Cache & Request-Coalescing für öffentliche Status-Prüfungen (Spalten A:D ohne PII).
+// Schützt die Google-Sheets-API-Quota (60 Reads/Min.), damit Käufe & Scanner immer Vorrang behalten.
+const PUBLIC_STATUS_CACHE_TTL_MS = 15 * 1000;
+let cachedPublicStatusRows = null;
+let cachedPublicStatusExpiresAt = 0;
+let inFlightPublicStatusPromise = null;
+
+function invalidatePublicStatusCache() {
+  cachedPublicStatusRows = null;
+  cachedPublicStatusExpiresAt = 0;
+  inFlightPublicStatusPromise = null;
+}
+
+// Timeout & Retry für alle Google-API-Aufrufe (verhindert hängende Functions bis zum Netlify-Timeout)
+const GOOGLE_FETCH_TIMEOUT_MS = 4000;
+const GOOGLE_MAX_ATTEMPTS = 3;
+const GOOGLE_RETRY_BASE_DELAY_MS = 300;
+const GOOGLE_MAX_RETRY_AFTER_MS = 2000;
+// Gesamtbudget pro Aufruf, damit das Netlify-Function-Limit (Standard 10 s) eingehalten wird
+const GOOGLE_TOTAL_BUDGET_MS = 7000;
+
+const defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+let googleSleep = defaultSleep;
+
+function isRetryableStatus(status, idempotent) {
+  // 429 = Quota überschritten: Google hat die Anfrage NICHT verarbeitet -> immer wiederholbar.
+  // 5xx: Nur bei idempotenten Aufrufen, da ein Schreibvorgang serverseitig evtl. schon erfolgt ist.
+  if (status === 429) return true;
+  return idempotent && status >= 500 && status <= 599;
+}
+
+function parseRetryAfterMs(res) {
+  const raw = res && res.headers && typeof res.headers.get === 'function' ? res.headers.get('retry-after') : null;
+  const seconds = Number(raw);
+  if (!raw || !Number.isFinite(seconds) || seconds < 0) return 0;
+  return Math.min(GOOGLE_MAX_RETRY_AFTER_MS, seconds * 1000);
+}
+
+/**
+ * fetch-Wrapper für Google-APIs mit Timeout pro Versuch und begrenztem Retry (exponentieller Backoff).
+ * - idempotent=true  (Lesen, OAuth-Token, batchUpdate mit festen Werten):
+ *   Retry bei 429, 5xx, Timeout & Netzwerkfehler.
+ * - idempotent=false (append): Retry NUR bei 429, sonst drohen doppelte Tabellenzeilen.
+ * Gibt die letzte Response zurück (auch bei Fehlerstatus), damit die Aufrufer ihre Fehlermeldungen behalten.
+ */
+async function googleFetch(url, init = {}, { idempotent = true } = {}) {
+  const startedAt = Date.now();
+
+  for (let attempt = 1; ; attempt++) {
+    let res = null;
+    let networkError = null;
+
+    try {
+      res = await fetch(url, { ...init, signal: AbortSignal.timeout(GOOGLE_FETCH_TIMEOUT_MS) });
+    } catch (err) {
+      const isTimeout = err && (err.name === 'TimeoutError' || err.name === 'AbortError');
+      networkError = new Error(
+        isTimeout
+          ? `Google API Timeout nach ${GOOGLE_FETCH_TIMEOUT_MS} ms`
+          : `Google API Netzwerkfehler: ${(err && err.message) || String(err)}`
+      );
+    }
+
+    const shouldRetry = res ? isRetryableStatus(res.status, idempotent) : idempotent;
+    if (res && (res.ok || !shouldRetry)) return res;
+
+    const delayMs = Math.max(
+      GOOGLE_RETRY_BASE_DELAY_MS * 2 ** (attempt - 1),
+      res ? parseRetryAfterMs(res) : 0
+    );
+    const budgetLeft = GOOGLE_TOTAL_BUDGET_MS - (Date.now() - startedAt);
+    const canRetry =
+      shouldRetry && attempt < GOOGLE_MAX_ATTEMPTS && budgetLeft > delayMs + GOOGLE_FETCH_TIMEOUT_MS;
+
+    if (!canRetry) {
+      if (res) return res;
+      throw networkError;
+    }
+
+    console.warn(
+      `[sheets] Google API ${res ? `HTTP ${res.status}` : networkError.message} – neuer Versuch ${attempt + 1}/${GOOGLE_MAX_ATTEMPTS} in ${delayMs} ms`
+    );
+    await googleSleep(delayMs);
+  }
+}
+
+function setGoogleSleepForTests(fn) {
+  googleSleep = typeof fn === 'function' ? fn : defaultSleep;
+}
+
 function resetSheetsCachesForTests() {
   resolvedTabNameCache = null;
   cachedGoogleToken = null;
   cachedGoogleTokenExpiresAt = 0;
   cachedGoogleTokenEmail = '';
+  invalidatePublicStatusCache();
 }
 
 function cleanQuotes(val) {
@@ -156,7 +248,7 @@ async function getGoogleAccessToken() {
   }
   const jwt = `${unsignedToken}.${base64UrlEncode(signature)}`;
 
-  const res = await fetch('https://oauth2.googleapis.com/token', {
+  const res = await googleFetch('https://oauth2.googleapis.com/token', {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({
@@ -193,12 +285,12 @@ async function readSheetRange(accessToken, a1ColsRange = 'A:N') {
   let range = encodeURIComponent(`${tabName}!${a1ColsRange}`);
   let url = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${range}`;
 
-  let res = await fetch(url, {
+  let res = await googleFetch(url, {
     headers: { Authorization: `Bearer ${accessToken}` },
   });
 
   if (res.status === 400 && !resolvedTabNameCache) {
-    const metaRes = await fetch(
+    const metaRes = await googleFetch(
       `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}?fields=sheets.properties.title`,
       { headers: { Authorization: `Bearer ${accessToken}` } }
     );
@@ -210,7 +302,7 @@ async function readSheetRange(accessToken, a1ColsRange = 'A:N') {
         tabName = firstTitle;
         range = encodeURIComponent(`${tabName}!${a1ColsRange}`);
         url = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${range}`;
-        res = await fetch(url, {
+        res = await googleFetch(url, {
           headers: { Authorization: `Bearer ${accessToken}` },
         });
       }
@@ -242,20 +334,26 @@ async function appendRawRows(accessToken, rowsMatrix) {
   const range = encodeURIComponent(`${tabName}!A:N`);
   const url = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${range}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`;
 
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-      'Content-Type': 'application/json',
+  // Nicht idempotent: Retry nur bei 429 (sonst drohen doppelte Zeilen)
+  const res = await googleFetch(
+    url,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ values: rowsMatrix }),
     },
-    body: JSON.stringify({ values: rowsMatrix }),
-  });
+    { idempotent: false }
+  );
 
   if (!res.ok) {
     const errText = await res.text();
     throw new Error(`Google Sheets Schreibfehler (${res.status}): ${errText}`);
   }
 
+  invalidatePublicStatusCache();
   return res.json();
 }
 
@@ -271,7 +369,7 @@ async function batchUpdateValues(accessToken, dataEntries) {
   const { spreadsheetId } = getSheetConfig();
   const url = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values:batchUpdate`;
 
-  const res = await fetch(url, {
+  const res = await googleFetch(url, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${accessToken}`,
@@ -287,6 +385,8 @@ async function batchUpdateValues(accessToken, dataEntries) {
     const errText = await res.text();
     throw new Error(`Google Sheets Batch-Schreibfehler (${res.status}): ${errText}`);
   }
+
+  invalidatePublicStatusCache();
 }
 
 function parseUpdatedRowNumbers(appendResult, rowCount) {
@@ -678,7 +778,80 @@ function mapRowToVoucher(row, rowNumber) {
 }
 
 /**
- * Sucht einen Gutschein anhand seiner Gutscheinnummer (für den Handy-Scanner & Status-Check).
+ * Liest für den öffentlichen Status-Check ausschließlich die Spalten A:D (ohne Käufer-/Personendaten)
+ * und bündelt zeitgleiche Anfragen über einen 15-Sekunden-Kurzzeit-Cache zum Schutz der API-Quota.
+ */
+async function readPublicStatusRowsCached(accessToken) {
+  const now = Date.now();
+  if (cachedPublicStatusRows && now < cachedPublicStatusExpiresAt) {
+    return cachedPublicStatusRows;
+  }
+
+  if (inFlightPublicStatusPromise) {
+    return inFlightPublicStatusPromise;
+  }
+
+  inFlightPublicStatusPromise = (async () => {
+    try {
+      const rows = await readSheetRange(accessToken, 'A:D');
+      cachedPublicStatusRows = rows;
+      cachedPublicStatusExpiresAt = Date.now() + PUBLIC_STATUS_CACHE_TTL_MS;
+      return rows;
+    } finally {
+      inFlightPublicStatusPromise = null;
+    }
+  })();
+
+  return inFlightPublicStatusPromise;
+}
+
+async function findPublicVoucherStatusByCode(voucherCode) {
+  if (!isSheetsConfigured()) {
+    throw new Error('Google Sheets ist noch nicht in den Umgebungsvariablen konfiguriert.');
+  }
+
+  const normalizedTarget = String(voucherCode || '')
+    .replace(/^'+/, '')
+    .trim()
+    .toUpperCase();
+
+  if (!normalizedTarget) {
+    return { found: false };
+  }
+
+  const accessToken = await getGoogleAccessToken();
+  const rows = await readPublicStatusRowsCached(accessToken);
+
+  for (let i = 1; i < rows.length; i++) {
+    const row = rows[i];
+    if (String(row[1] || '').includes('Duplikat')) continue;
+
+    const rowCode = String(row[0] || '')
+      .replace(/^'+/, '')
+      .trim()
+      .toUpperCase();
+
+    if (rowCode === normalizedTarget) {
+      const mapped = mapRowToVoucher(row, i + 1);
+      return {
+        found: true,
+        voucher: {
+          voucherCode: mapped.voucherCode,
+          status: mapped.status,
+          statusCategory: mapped.statusCategory,
+          validToRedeem: mapped.validToRedeem,
+          issuedDate: mapped.issuedDate,
+          expiryDate: mapped.expiryDate,
+        },
+      };
+    }
+  }
+
+  return { found: false };
+}
+
+/**
+ * Sucht einen Gutschein anhand seiner Gutscheinnummer (für den authentifizierten Admin-Scanner).
  */
 async function findVoucherByCode(voucherCode) {
   if (!isSheetsConfigured()) {
@@ -718,8 +891,8 @@ async function findVoucherByCode(voucherCode) {
 }
 
 /**
- * Liest den aktuellen Tabellen-Status für mehrere Gutscheincodes in einem einzigen Read-Aufruf
- * (z. B. um bei Mehrfachbestellungen einzel-stornierte Gutscheine im Download-Endpunkt zu sperren).
+ * Liest den aktuellen Tabellen-Status und die Belegnummer für mehrere Gutscheincodes in einem einzigen Read-Aufruf (Spalten A:J)
+ * (für Einzel-Storno-Prüfung & optionalen Kaufbeleg-Download auf der Erfolgsseite).
  */
 async function getVoucherStatusesByCodes(voucherCodes = []) {
   const statusMap = new Map();
@@ -735,7 +908,7 @@ async function getVoucherStatusesByCodes(voucherCodes = []) {
   if (targets.size === 0) return statusMap;
 
   const accessToken = await getGoogleAccessToken();
-  const rows = await readAllRows(accessToken);
+  const rows = await readSheetRange(accessToken, 'A:J');
 
   for (let i = 1; i < rows.length; i++) {
     const row = rows[i];
@@ -755,10 +928,16 @@ async function getVoucherStatusesByCodes(voucherCodes = []) {
 }
 
 /**
- * Aktualisiert den Einlösestatus eines Gutscheins atomar in Google Sheets
+ * Aktualisiert den Einlösestatus eines Gutscheins race-sicher in Google Sheets
  * ("redeem" -> Status "Eingelöst", "reopen" -> Status "Offen").
+ * Verhindert doppelte zeitgleiche Einlösungen per Action-Lock + Zeilen-Gegencheck vor dem Schreiben.
  */
-async function updateVoucherRedemptionStatus({ voucherCode, action = 'redeem', customNote = '' }) {
+async function updateVoucherRedemptionStatus({
+  voucherCode,
+  action = 'redeem',
+  customNote = '',
+  event = null,
+}) {
   if (!isSheetsConfigured()) {
     throw new Error('Google Sheets ist noch nicht in den Umgebungsvariablen konfiguriert.');
   }
@@ -768,81 +947,134 @@ async function updateVoucherRedemptionStatus({ voucherCode, action = 'redeem', c
     .trim()
     .toUpperCase();
 
-  const accessToken = await getGoogleAccessToken();
-  const rows = await readAllRows(accessToken);
-  const { tabName } = getSheetConfig();
+  if (!normalizedTarget) {
+    return {
+      updated: false,
+      notFound: true,
+      error: 'Gutscheinnummer fehlt.',
+    };
+  }
 
-  for (let i = 1; i < rows.length; i++) {
-    const row = rows[i];
-    if (String(row[1] || '').includes('Duplikat')) continue;
+  const actionLock = await acquireActionLock(event, `redeem-${normalizedTarget}`, 15000);
+  if (!actionLock.acquired) {
+    return {
+      updated: false,
+      conflict: true,
+      error: 'Dieser Gutschein wird gerade bereits bearbeitet. Bitte einen Moment warten und erneut prüfen.',
+    };
+  }
 
-    const rowCode = String(row[0] || '')
-      .replace(/^'+/, '')
-      .trim()
-      .toUpperCase();
+  try {
+    const accessToken = await getGoogleAccessToken();
+    const rows = await readAllRows(accessToken);
+    const { tabName } = getSheetConfig();
 
-    if (rowCode === normalizedTarget) {
-      const current = mapRowToVoucher(row, i + 1);
+    for (let i = 1; i < rows.length; i++) {
+      const row = rows[i];
+      if (String(row[1] || '').includes('Duplikat')) continue;
 
-      if (current.statusCategory === 'refunded') {
-        return {
-          updated: false,
-          error: 'Dieser Gutschein wurde erstattet/storniert und kann nicht eingelöst werden.',
-          voucher: current,
-        };
-      }
+      const rowCode = String(row[0] || '')
+        .replace(/^'+/, '')
+        .trim()
+        .toUpperCase();
 
-      const timestamp = formatBerlinTimestamp();
+      if (rowCode === normalizedTarget) {
+        const rowNumber = i + 1;
+        const current = mapRowToVoucher(row, rowNumber);
 
-      let nextStatus = 'Eingelöst';
-      let nextNote = '';
-      const cleanCustom = String(customNote || '').trim().slice(0, 120);
+        if (current.statusCategory === 'refunded') {
+          return {
+            updated: false,
+            error: 'Dieser Gutschein wurde erstattet/storniert und kann nicht eingelöst werden.',
+            voucher: current,
+          };
+        }
 
-      if (action === 'reopen') {
-        nextStatus = 'Offen';
-        const prefix = current.note ? `${current.note} | ` : '';
-        nextNote = `${prefix}Wieder geöffnet am ${timestamp}${cleanCustom ? ` (${cleanCustom})` : ''}`;
-      } else {
-        if (current.statusCategory === 'redeemed') {
+        if (action !== 'reopen' && current.statusCategory === 'redeemed') {
           return {
             updated: false,
             error: 'Dieser Gutschein ist bereits als eingelöst markiert.',
             voucher: current,
           };
         }
-        nextStatus = 'Eingelöst';
-        const prefix = current.note ? `${current.note} | ` : '';
-        nextNote = `${prefix}Eingelöst am ${timestamp} Uhr${cleanCustom ? ` – ${cleanCustom}` : ''}`;
+
+        // Atomarer TOCTOU- & Zeilenpositions-Gegencheck unmittelbar vor dem Schreibzugriff
+        const verifySlice = await readSheetRange(accessToken, `A${rowNumber}:D${rowNumber}`);
+        const freshRow = verifySlice[0] || [];
+        const freshCode = String(freshRow[0] || '')
+          .replace(/^'+/, '')
+          .trim()
+          .toUpperCase();
+
+        if (freshCode !== normalizedTarget) {
+          return {
+            updated: false,
+            conflict: true,
+            error: 'Die Tabellenzeile hat sich zwischenzeitlich verschoben. Bitte Gutschein kurz erneut scannen.',
+          };
+        }
+
+        const freshMapped = mapRowToVoucher(freshRow, rowNumber);
+        if (freshMapped.statusCategory === 'refunded') {
+          return {
+            updated: false,
+            error: 'Dieser Gutschein wurde zwischenzeitlich erstattet/storniert.',
+            voucher: { ...current, status: freshMapped.status, statusCategory: 'refunded', validToRedeem: false },
+          };
+        }
+        if (action !== 'reopen' && freshMapped.statusCategory === 'redeemed') {
+          return {
+            updated: false,
+            error: 'Dieser Gutschein wurde soeben bereits eingelöst.',
+            voucher: { ...current, status: freshMapped.status, statusCategory: 'redeemed', validToRedeem: false },
+          };
+        }
+
+        const timestamp = formatBerlinTimestamp();
+        let nextStatus = 'Eingelöst';
+        let nextNote = '';
+        const cleanCustom = String(customNote || '').trim().slice(0, 120);
+
+        if (action === 'reopen') {
+          nextStatus = 'Offen';
+          const prefix = current.note ? `${current.note} | ` : '';
+          nextNote = `${prefix}Wieder geöffnet am ${timestamp}${cleanCustom ? ` (${cleanCustom})` : ''}`;
+        } else {
+          nextStatus = 'Eingelöst';
+          const prefix = current.note ? `${current.note} | ` : '';
+          nextNote = `${prefix}Eingelöst am ${timestamp} Uhr${cleanCustom ? ` – ${cleanCustom}` : ''}`;
+        }
+
+        await batchUpdateValues(accessToken, [
+          {
+            range: `${tabName}!B${rowNumber}`,
+            values: [[nextStatus]],
+          },
+          {
+            range: `${tabName}!M${rowNumber}`,
+            values: [[sanitizeForSheet(nextNote)]],
+          },
+        ]);
+
+        const updatedRow = [...row];
+        updatedRow[1] = nextStatus;
+        updatedRow[12] = nextNote;
+
+        return {
+          updated: true,
+          voucher: mapRowToVoucher(updatedRow, rowNumber),
+        };
       }
-
-      const rowNumber = i + 1;
-      await batchUpdateValues(accessToken, [
-        {
-          range: `${tabName}!B${rowNumber}`,
-          values: [[nextStatus]],
-        },
-        {
-          range: `${tabName}!M${rowNumber}`,
-          values: [[sanitizeForSheet(nextNote)]],
-        },
-      ]);
-
-      const updatedRow = [...row];
-      updatedRow[1] = nextStatus;
-      updatedRow[12] = nextNote;
-
-      return {
-        updated: true,
-        voucher: mapRowToVoucher(updatedRow, rowNumber),
-      };
     }
-  }
 
-  return {
-    updated: false,
-    notFound: true,
-    error: 'Gutscheinnummer wurde in der Tabelle nicht gefunden.',
-  };
+    return {
+      updated: false,
+      notFound: true,
+      error: 'Gutscheinnummer wurde in der Tabelle nicht gefunden.',
+    };
+  } finally {
+    await actionLock.release();
+  }
 }
 
 module.exports = {
@@ -851,9 +1083,12 @@ module.exports = {
   recordMultipleVoucherSales,
   markVoucherEmailStatus,
   markVoucherRefunded,
+  findPublicVoucherStatusByCode,
   findVoucherByCode,
   getVoucherStatusesByCodes,
   updateVoucherRedemptionStatus,
   isGermanDateExpired,
   resetSheetsCachesForTests,
+  googleFetch,
+  setGoogleSleepForTests,
 };

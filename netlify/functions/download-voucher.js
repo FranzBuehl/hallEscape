@@ -7,6 +7,7 @@ const {
   maskEmail,
 } = require('./_lib/voucher-code');
 const { generateVoucherPdf, generateMultiVoucherPdf } = require('./_lib/voucher-pdf');
+const { generateInvoicePdf } = require('./_lib/invoice-pdf');
 const { isSheetsConfigured, getVoucherStatusesByCodes } = require('./_lib/sheets');
 const { checkRateLimit } = require('./_lib/rate-limit');
 const { sendAdminAlertEmail } = require('./_lib/mailer');
@@ -14,7 +15,21 @@ const { sendAdminAlertEmail } = require('./_lib/mailer');
 const JSON_HEADERS = {
   'Content-Type': 'application/json; charset=utf-8',
   'Cache-Control': 'private, no-store',
+  'X-Content-Type-Options': 'nosniff',
 };
+
+function extractAddressLines(address) {
+  if (!address) return [];
+  const lines = [];
+  if (address.line1) lines.push(address.line1);
+  if (address.line2) lines.push(address.line2);
+  const cityLine = [address.postal_code, address.city].filter(Boolean).join(' ');
+  if (cityLine) lines.push(cityLine);
+  if (address.country && address.country !== 'DE') {
+    lines.push(address.country);
+  }
+  return lines;
+}
 
 exports.handler = async (event) => {
   if (event.httpMethod !== 'GET') {
@@ -25,7 +40,7 @@ exports.handler = async (event) => {
     };
   }
 
-  const rl = checkRateLimit(event, {
+  const rl = await checkRateLimit(event, {
     namespace: 'download-voucher',
     maxRequests: 25,
     windowMs: 60 * 1000,
@@ -55,6 +70,7 @@ exports.handler = async (event) => {
   const params = event.queryStringParameters || {};
   const sessionId = (params.session_id || '').trim();
   const wantJson = params.format === 'json';
+  const wantInvoice = params.type === 'invoice';
   const requestedIndex = params.index !== undefined && params.index !== '' ? parseInt(params.index, 10) : null;
 
   if (!/^cs_(test|live)_[a-zA-Z0-9]+$/.test(sessionId) || sessionId.length > 200) {
@@ -142,8 +158,12 @@ exports.handler = async (event) => {
       }
     }
 
+    let receiptNumber = '';
     const vouchersWithStatus = vouchers.map((v) => {
       const sheetEntry = sheetStatuses.get(String(v.voucherCode || '').toUpperCase());
+      if (!receiptNumber && sheetEntry && sheetEntry.receiptNumber) {
+        receiptNumber = sheetEntry.receiptNumber;
+      }
       const isItemRefunded = Boolean(sheetEntry && sheetEntry.statusCategory === 'refunded');
       return {
         ...v,
@@ -182,7 +202,54 @@ exports.handler = async (event) => {
           issuedDate,
           expiryDate,
           customerEmail,
+          invoiceAvailable: Boolean(receiptNumber),
+          receiptNumber: receiptNumber || null,
         }),
+      };
+    }
+
+    // Kaufbeleg / Rechnung mit GoBD-konformer Belegnummer aus Google Sheets herunterladen
+    if (wantInvoice) {
+      if (!receiptNumber) {
+        return {
+          statusCode: 409,
+          headers: JSON_HEADERS,
+          body: JSON.stringify({
+            error: 'Dein Kaufbeleg wird gerade noch im Hintergrund erstellt. Bitte versuche es in wenigen Sekunden erneut.',
+          }),
+        };
+      }
+
+      const quantity = vouchersWithStatus.length;
+      const defaultUnitCents = parseInt(process.env.VOUCHER_PRICE_CENTS || '6000', 10);
+      const totalAmountCents = session.amount_total || quantity * defaultUnitCents;
+      const unitAmountCents = Math.round(totalAmountCents / quantity);
+      const customerDetails = session.customer_details || {};
+
+      const invoicePdf = await generateInvoicePdf({
+        receiptNumber,
+        voucherCodes: vouchersWithStatus.map((v) => v.voucherCode),
+        quantity,
+        unitPriceCents: unitAmountCents,
+        amountCents: totalAmountCents,
+        issuedDate: issueDateObj,
+        expiryDate,
+        buyerName: customerDetails.name || '',
+        buyerEmail: customerDetails.email || '',
+        buyerAddressLines: extractAddressLines(customerDetails.address),
+        paymentMethodLabel: 'Online-Zahlung',
+      });
+
+      return {
+        statusCode: 200,
+        isBase64Encoded: true,
+        headers: {
+          'Content-Type': 'application/pdf',
+          'Content-Disposition': `attachment; filename="Hall-Escape-Kaufbeleg-${receiptNumber}.pdf"`,
+          'Cache-Control': 'private, no-store',
+          'X-Content-Type-Options': 'nosniff',
+        },
+        body: invoicePdf.toString('base64'),
       };
     }
 
@@ -226,6 +293,7 @@ exports.handler = async (event) => {
           'Content-Type': 'application/pdf',
           'Content-Disposition': `attachment; filename="Hall-Escape-Gutschein-${target.voucherCode}.pdf"`,
           'Cache-Control': 'private, no-store',
+          'X-Content-Type-Options': 'nosniff',
         },
         body: singlePdf.toString('base64'),
       };
@@ -253,6 +321,7 @@ exports.handler = async (event) => {
         'Content-Type': 'application/pdf',
         'Content-Disposition': `attachment; filename="${filename}"`,
         'Cache-Control': 'private, no-store',
+        'X-Content-Type-Options': 'nosniff',
       },
       body: combinedPdf.toString('base64'),
     };
