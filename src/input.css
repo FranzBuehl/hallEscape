@@ -1,10 +1,41 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import "tailwindcss" source(none);
 
-details summary::-webkit-details-marker {
-  display: none;
+@source "../*.html";
+@source "../assets/js/**/*.js";
+@source not "../assets/js/jsQR.js";
+
+@theme {
+  --color-brand-gold: #e69a28;
+  --color-brand-goldHover: #c9811b;
+  --color-brand-dark: #1e293b;
+  --color-brand-darker: #0f172a;
+  --color-brand-amber: #f59e0b;
+  --color-brand-bgLight: #f8fafc;
+  --color-brand-border: #e2e8f0;
+
+  --font-display: Georgia, serif;
+  --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
-details summary {
-  list-style: none;
+
+@layer base {
+  *,
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: var(--color-slate-200, currentColor);
+  }
+
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+
+  details summary::-webkit-details-marker {
+    display: none;
+  }
+
+  details summary {
+    list-style: none;
+  }
 }
