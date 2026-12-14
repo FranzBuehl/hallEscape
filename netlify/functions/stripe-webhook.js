@@ -12,6 +12,7 @@ const {
   recordMultipleVoucherSales,
   markVoucherEmailStatus,
   markVoucherRefunded,
+  appendBookingEntry,
 } = require('./_lib/sheets');
 const { isSmtpConfigured, sendVoucherEmails, sendAdminAlertEmail } = require('./_lib/mailer');
 
@@ -99,6 +100,23 @@ async function handlePaidCheckoutSession(session) {
   }
 
   const receiptNumber = sheetResult.receiptNumber;
+
+  // 1b. Zusätzlich in der Übersicht "Buchungen-und-Anfragen" vermerken (idempotent, darf den Kauf nie blockieren)
+  try {
+    await appendBookingEntry({
+      name: buyerName,
+      origin: 'Webseite',
+      status: 'Gutschein gekauft',
+      note: `${quantity}× Gutschein (${totalAmountFormatted}) · ${vouchers
+        .map((v) => v.voucherCode)
+        .join(', ')} · Beleg ${receiptNumber}`,
+      email: buyerEmail,
+      reference: `stripe:${session.id}`,
+      date: issueDateObj,
+    });
+  } catch (bookingErr) {
+    console.warn('[stripe-webhook] Eintrag in "Buchungen-und-Anfragen" fehlgeschlagen:', bookingErr.message);
+  }
 
   // 2. Einzelne Gutschein-PDFs (für E-Mail-Anhänge) + gemeinsamen Kaufbeleg generieren
   const [voucherPdfBuffers, invoicePdfBuffer] = await Promise.all([

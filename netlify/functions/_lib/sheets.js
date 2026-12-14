@@ -1077,7 +1077,96 @@ async function updateVoucherRedemptionStatus({
   }
 }
 
+/**
+ * Tab "Buchungen-und-Anfragen" (Zeile 1 = Überschriften):
+ * A: Datum (Eingang, TT.MM.JJJJ) | B: Name | C: Herkunft | D: Status | E: Anmerkung
+ * F: E-Mail | G: Telefon | H: Referenz (technische ID zur Duplikat-Erkennung, z. B. Stripe-Session)
+ */
+const BOOKING_HEADER_ROW = ['Datum', 'Name', 'Herkunft', 'Status', 'Anmerkung', 'E-Mail', 'Telefon', 'Referenz'];
+
+function getBookingTabName() {
+  return cleanQuotes(process.env.GOOGLE_SHEETS_BOOKINGS_TAB) || 'Buchungen-und-Anfragen';
+}
+
+/**
+ * Trägt eine Anfrage / Buchung / einen Gutschein-Kauf im Tab "Buchungen-und-Anfragen" ein.
+ * - Idempotent über `reference` (Spalte H): Webhook-/Form-Retries erzeugen keine Doppelzeilen.
+ * - Wirft NIE bei fehlender Konfiguration; Aufrufer sollten Fehler trotzdem abfangen,
+ *   damit Zahlungs- bzw. Formularverarbeitung nicht an der Übersichtstabelle scheitert.
+ */
+async function appendBookingEntry({
+  name = '',
+  origin = 'Webseite',
+  status = 'Offen',
+  note = '',
+  email = '',
+  phone = '',
+  reference = '',
+  date = new Date(),
+}) {
+  if (!isSheetsConfigured()) {
+    console.warn('[sheets] Google Sheets nicht konfiguriert – Eintrag in "Buchungen-und-Anfragen" übersprungen.');
+    return { appended: false, reason: 'not_configured' };
+  }
+
+  const accessToken = await getGoogleAccessToken();
+  const { spreadsheetId } = getSheetConfig();
+  const tab = getBookingTabName();
+  const quotedTab = `'${tab.replace(/'/g, "''")}'`;
+
+  if (reference) {
+    const refRes = await googleFetch(
+      `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(`${quotedTab}!H:H`)}`,
+      { headers: { Authorization: `Bearer ${accessToken}` } }
+    );
+    if (!refRes.ok) {
+      throw new Error(`Google Sheets Lesefehler Buchungen (${refRes.status}): ${await refRes.text()}`);
+    }
+    const refData = await refRes.json();
+    if ((refData.values || []).some((r) => (r[0] || '') === reference)) {
+      return { appended: false, reason: 'duplicate' };
+    }
+  }
+
+  const row = [
+    formatBerlinDate(date),
+    sanitizeForSheet(name || '—'),
+    sanitizeForSheet(origin),
+    sanitizeForSheet(status),
+    sanitizeForSheet(note),
+    sanitizeForSheet(email),
+    sanitizeForSheet(phone),
+    sanitizeForSheet(reference),
+  ];
+
+  const res = await googleFetch(
+    `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(`${quotedTab}!A:H`)}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
+    {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ values: [row] }),
+    },
+    { idempotent: false }
+  );
+
+  if (!res.ok) {
+    throw new Error(`Google Sheets Schreibfehler Buchungen (${res.status}): ${await res.text()}`);
+  }
+  return { appended: true };
+}
+
+function formatBerlinDate(date = new Date()) {
+  return new Intl.DateTimeFormat('de-DE', {
+    timeZone: 'Europe/Berlin',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  }).format(date);
+}
+
 module.exports = {
+  appendBookingEntry,
+  BOOKING_HEADER_ROW,
   isSheetsConfigured,
   isProductionEnvironment,
   recordMultipleVoucherSales,
