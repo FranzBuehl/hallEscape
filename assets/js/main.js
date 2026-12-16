@@ -219,4 +219,125 @@
       }
     });
   }
+
+  // Google-Bewertungs-Karussell (Navigation, Dots & "Mehr lesen"-Toggle)
+  const reviewsTrack = document.getElementById('reviewsTrack');
+  if (reviewsTrack) {
+    const cards = Array.from(reviewsTrack.querySelectorAll('.review-card'));
+    const prevBtn = document.getElementById('reviewsPrevBtn');
+    const nextBtn = document.getElementById('reviewsNextBtn');
+    const dotsContainer = document.getElementById('reviewsDots');
+    const GAP_PX = 14;
+
+    // Prüft, ob ein Bewertungstext über 3 Zeilen hinausragt, und zeigt ggf. "Mehr lesen"
+    function updateReviewToggles() {
+      cards.forEach((card) => {
+        const textEl = card.querySelector('.review-text');
+        const toggleBtn = card.querySelector('.review-toggle');
+        if (!textEl || !toggleBtn) return;
+
+        const isExpanded = toggleBtn.getAttribute('aria-expanded') === 'true';
+        if (isExpanded) {
+          toggleBtn.classList.remove('hidden');
+          return;
+        }
+        const isOverflowing = textEl.scrollHeight > textEl.clientHeight + 1;
+        toggleBtn.classList.toggle('hidden', !isOverflowing);
+      });
+    }
+
+    cards.forEach((card) => {
+      const textEl = card.querySelector('.review-text');
+      const toggleBtn = card.querySelector('.review-toggle');
+      if (!textEl || !toggleBtn) return;
+
+      toggleBtn.addEventListener('click', () => {
+        const expanded = toggleBtn.getAttribute('aria-expanded') === 'true';
+        const nextExpanded = !expanded;
+        textEl.classList.toggle('line-clamp-3', !nextExpanded);
+        toggleBtn.setAttribute('aria-expanded', String(nextExpanded));
+        toggleBtn.textContent = nextExpanded ? 'Weniger lesen' : 'Mehr lesen';
+      });
+    });
+
+    // Pagination-Dots für Mobile aufbauen
+    const dotButtons = [];
+    if (dotsContainer && cards.length > 1) {
+      cards.forEach((_, idx) => {
+        const dot = document.createElement('button');
+        dot.type = 'button';
+        dot.setAttribute('aria-label', 'Bewertung ' + (idx + 1) + ' anzeigen');
+        dot.addEventListener('click', () => {
+          const step = (cards[0]?.offsetWidth || 0) + GAP_PX;
+          reviewsTrack.scrollTo({ left: idx * step, behavior: 'smooth' });
+        });
+        dotsContainer.appendChild(dot);
+        dotButtons.push(dot);
+      });
+    }
+
+    function syncCarouselControls() {
+      const maxScroll = Math.max(0, reviewsTrack.scrollWidth - reviewsTrack.clientWidth);
+      const scrollLeft = reviewsTrack.scrollLeft;
+      const step = (cards[0]?.offsetWidth || 1) + GAP_PX;
+      const activeIndex = Math.min(cards.length - 1, Math.max(0, Math.round(scrollLeft / step)));
+
+      if (prevBtn) {
+        const atStart = scrollLeft <= 2;
+        prevBtn.disabled = atStart;
+        prevBtn.classList.toggle('opacity-25', atStart);
+        prevBtn.classList.toggle('pointer-events-none', atStart);
+      }
+
+      if (nextBtn) {
+        const atEnd = scrollLeft >= maxScroll - 2;
+        nextBtn.disabled = atEnd;
+        nextBtn.classList.toggle('opacity-25', atEnd);
+        nextBtn.classList.toggle('pointer-events-none', atEnd);
+      }
+
+      dotButtons.forEach((dot, idx) => {
+        const isActive = idx === activeIndex;
+        dot.className = isActive
+          ? 'h-[7px] w-5 rounded bg-slate-500 transition-all duration-200'
+          : 'h-[7px] w-[7px] rounded-full bg-slate-300 transition-all duration-200';
+        dot.setAttribute('aria-current', isActive ? 'true' : 'false');
+      });
+    }
+
+    if (prevBtn) {
+      prevBtn.addEventListener('click', () => {
+        const step = (cards[0]?.offsetWidth || 280) + GAP_PX;
+        reviewsTrack.scrollBy({ left: -step, behavior: 'smooth' });
+      });
+    }
+
+    if (nextBtn) {
+      nextBtn.addEventListener('click', () => {
+        const step = (cards[0]?.offsetWidth || 280) + GAP_PX;
+        reviewsTrack.scrollBy({ left: step, behavior: 'smooth' });
+      });
+    }
+
+    let scrollRaf = null;
+    reviewsTrack.addEventListener(
+      'scroll',
+      () => {
+        if (scrollRaf) return;
+        scrollRaf = window.requestAnimationFrame(() => {
+          syncCarouselControls();
+          scrollRaf = null;
+        });
+      },
+      { passive: true }
+    );
+
+    window.addEventListener('resize', () => {
+      updateReviewToggles();
+      syncCarouselControls();
+    });
+
+    updateReviewToggles();
+    syncCarouselControls();
+  }
 })();
