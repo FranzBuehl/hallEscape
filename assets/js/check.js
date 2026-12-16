@@ -274,42 +274,50 @@
       }
 
       const ctx = scanCanvas.getContext('2d', { willReadFrequently: true });
+      let isScanningFrame = false;
 
       scanTimer = setInterval(async () => {
-        if (!mediaStream || cameraVideo.readyState < cameraVideo.HAVE_ENOUGH_DATA) return;
-
-        // 1. Schneller Hardware-Pfad (falls verfügbar)
-        if (nativeDetector) {
-          try {
-            const codes = await nativeDetector.detect(cameraVideo);
-            if (codes && codes.length > 0 && codes[0].rawValue) {
-              onQrDetected(codes[0].rawValue);
-              return;
-            }
-          } catch (_) {}
+        if (isScanningFrame || !mediaStream || cameraVideo.readyState < cameraVideo.HAVE_ENOUGH_DATA) {
+          return;
         }
+        isScanningFrame = true;
 
-        // 2. Universeller Software-Fallback via jsQR (iOS Safari & alle Browser)
-        if (typeof window.jsQR === 'function') {
-          const vw = cameraVideo.videoWidth;
-          const vh = cameraVideo.videoHeight;
-          if (!vw || !vh) return;
-
-          const scale = Math.min(1, 640 / Math.max(vw, vh));
-          const cw = Math.floor(vw * scale);
-          const ch = Math.floor(vh * scale);
-          scanCanvas.width = cw;
-          scanCanvas.height = ch;
-
-          ctx.drawImage(cameraVideo, 0, 0, cw, ch);
-          const imgData = ctx.getImageData(0, 0, cw, ch);
-          const qr = window.jsQR(imgData.data, cw, ch, {
-            inversionAttempts: 'dontInvert',
-          });
-
-          if (qr && qr.data) {
-            onQrDetected(qr.data);
+        try {
+          // 1. Schneller Hardware-Pfad (falls verfügbar)
+          if (nativeDetector) {
+            try {
+              const codes = await nativeDetector.detect(cameraVideo);
+              if (codes && codes.length > 0 && codes[0].rawValue) {
+                onQrDetected(codes[0].rawValue);
+                return;
+              }
+            } catch (_) {}
           }
+
+          // 2. Universeller Software-Fallback via jsQR (iOS Safari & alle Browser)
+          if (typeof window.jsQR === 'function') {
+            const vw = cameraVideo.videoWidth;
+            const vh = cameraVideo.videoHeight;
+            if (!vw || !vh) return;
+
+            const scale = Math.min(1, 640 / Math.max(vw, vh));
+            const cw = Math.floor(vw * scale);
+            const ch = Math.floor(vh * scale);
+            scanCanvas.width = cw;
+            scanCanvas.height = ch;
+
+            ctx.drawImage(cameraVideo, 0, 0, cw, ch);
+            const imgData = ctx.getImageData(0, 0, cw, ch);
+            const qr = window.jsQR(imgData.data, cw, ch, {
+              inversionAttempts: 'dontInvert',
+            });
+
+            if (qr && qr.data) {
+              onQrDetected(qr.data);
+            }
+          }
+        } finally {
+          isScanningFrame = false;
         }
       }, 110);
     } catch (err) {
@@ -336,6 +344,7 @@
   }
 
   function onQrDetected(rawText) {
+    if (!scanTimer && !mediaStream) return;
     stopCamera();
     if (navigator.vibrate) {
       navigator.vibrate(60);
@@ -347,6 +356,18 @@
 
   startScanBtn.addEventListener('click', startCamera);
   stopScanBtn.addEventListener('click', stopCamera);
+
+  // Kamera im Standby / bei App-Wechsel automatisch freigeben (spart Akku & verhindert eingefrorene Streams auf iOS)
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && mediaStream) {
+      stopCamera();
+    }
+  });
+  window.addEventListener('pagehide', () => {
+    if (mediaStream) {
+      stopCamera();
+    }
+  });
 
   manualSearchForm.addEventListener('submit', (e) => {
     e.preventDefault();

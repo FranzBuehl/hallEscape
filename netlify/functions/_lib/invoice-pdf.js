@@ -11,6 +11,7 @@ const COLOR_MUTED = rgb(0.392, 0.455, 0.545); // slate-500
 const COLOR_AMBER = rgb(0.847, 0.537, 0.086); // amber-600
 const COLOR_BORDER = rgb(0.886, 0.910, 0.941); // slate-200
 const COLOR_BG_BOX = rgb(0.973, 0.980, 0.988); // slate-50
+const COLOR_ROSE = rgb(0.745, 0.071, 0.235); // rose-700
 
 function fitTextSize(font, text, initialSize, maxWidth, minSize = 6.5) {
   let size = initialSize;
@@ -35,6 +36,8 @@ async function generateInvoicePdf({
   buyerEmail = '',
   buyerAddressLines = [],
   amountCents,
+  refundedAmountCents = 0,
+  refundedVoucherCodes = [],
   paymentMethodLabel = 'Online-Zahlung',
 }) {
   const { regularFontBytes, boldFontBytes } = loadAssets();
@@ -44,9 +47,19 @@ async function generateInvoicePdf({
       ? voucherCodes.map((c) => sanitizeTextField(c, 24)).filter(Boolean)
       : [sanitizeTextField(voucherCode, 24)].filter(Boolean);
 
+  const refundedCodesSet = new Set(
+    (Array.isArray(refundedVoucherCodes) ? refundedVoucherCodes : [])
+      .map((c) => sanitizeTextField(c, 24))
+      .filter(Boolean)
+  );
+  const activeCodesList = codesList.filter((c) => !refundedCodesSet.has(c));
+  const cancelledCodesList = Array.from(refundedCodesSet);
+
   const qty = Math.max(1, Number(quantity) || codesList.length || 1);
   const totalCents = amountCents !== undefined ? Number(amountCents) : qty * Number(unitPriceCents);
   const singleCents = qty > 0 ? Math.round(totalCents / qty) : Number(unitPriceCents);
+  const cleanRefundCents = Math.max(0, Math.min(totalCents, Math.round(Number(refundedAmountCents) || 0)));
+  const hasPartialRefund = cleanRefundCents > 0 || cancelledCodesList.length > 0;
 
   const doc = await PDFDocument.create();
   doc.registerFontkit(fontkit);
@@ -221,11 +234,18 @@ async function generateInvoicePdf({
   });
 
   // Gutscheinnummer(n) übersichtlich auflisten (bis zu 3 pro Zeile)
-  if (codesList.length > 0) {
-    const label = codesList.length === 1 ? 'Gutscheinnummer:' : 'Gutscheinnummern:';
+  const displayCodes = hasPartialRefund ? activeCodesList : codesList;
+  if (displayCodes.length > 0) {
+    const label = hasPartialRefund
+      ? displayCodes.length === 1
+        ? 'Gültige Gutscheinnummer:'
+        : 'Gültige Gutscheinnummern:'
+      : displayCodes.length === 1
+      ? 'Gutscheinnummer:'
+      : 'Gutscheinnummern:';
     const chunks = [];
-    for (let i = 0; i < codesList.length; i += 3) {
-      chunks.push(codesList.slice(i, i + 3).join(', '));
+    for (let i = 0; i < displayCodes.length; i += 3) {
+      chunks.push(displayCodes.slice(i, i + 3).join(', '));
     }
     y -= 14;
     page.drawText(`${label} ${chunks[0]}`, {
@@ -245,6 +265,18 @@ async function generateInvoicePdf({
         color: COLOR_DARK,
       });
     }
+  }
+
+  if (cancelledCodesList.length > 0) {
+    y -= 13;
+    const cancelText = `Storniert / Erstattet: ${cancelledCodesList.join(', ')}`;
+    page.drawText(cancelText, {
+      x: marginX + 42,
+      y,
+      size: fitTextSize(fontRegular, cancelText, 8.5, contentWidth - 42, 7),
+      font: fontRegular,
+      color: COLOR_ROSE,
+    });
   }
 
   if (expiryDate) {
@@ -309,6 +341,40 @@ async function generateInvoicePdf({
     });
   }
 
+  if (cleanRefundCents > 0) {
+    const remainingCents = Math.max(0, totalCents - cleanRefundCents);
+    y -= 20;
+    page.drawText('Abzgl. Teilerstattung / Storno:', {
+      x: marginX + 250,
+      y,
+      size: 9.5,
+      font: fontRegular,
+      color: COLOR_ROSE,
+    });
+    page.drawText(`-${formatEuroCents(cleanRefundCents)}`, {
+      x: marginX + 418,
+      y,
+      size: 9.5,
+      font: fontRegular,
+      color: COLOR_ROSE,
+    });
+    y -= 17;
+    page.drawText('Verbleibender Gesamtbetrag:', {
+      x: marginX + 250,
+      y,
+      size: 10.5,
+      font: fontBold,
+      color: COLOR_DARK,
+    });
+    page.drawText(formatEuroCents(remainingCents), {
+      x: marginX + 418,
+      y,
+      size: 10.5,
+      font: fontBold,
+      color: COLOR_DARK,
+    });
+  }
+
   y -= 32;
 
   page.drawRectangle({
@@ -319,7 +385,10 @@ async function generateInvoicePdf({
     color: COLOR_BG_BOX,
   });
 
-  const paidNote = `Der Gesamtbetrag von ${grossFormatted} wurde vollständig per ${paymentMethodLabel} bezahlt.`;
+  const paidNote =
+    cleanRefundCents > 0
+      ? `Ursprungsbetrag ${grossFormatted} per ${paymentMethodLabel} bezahlt · Teilerstattung: ${formatEuroCents(cleanRefundCents)} (verbleibend: ${formatEuroCents(Math.max(0, totalCents - cleanRefundCents))}).`
+      : `Der Gesamtbetrag von ${grossFormatted} wurde vollständig per ${paymentMethodLabel} bezahlt.`;
   const paidNoteSize = fitTextSize(fontBold, paidNote, 8.5, contentWidth - 28, 7);
   page.drawText(paidNote, {
     x: marginX + 14,

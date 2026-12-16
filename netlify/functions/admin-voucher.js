@@ -377,7 +377,7 @@ exports.handler = async (event) => {
       }),
     };
   } catch (err) {
-    console.error('[admin-voucher] Fehler:', err);
+    console.error('[admin-voucher] Fehler:', err.message);
     return {
       statusCode: 500,
       headers: JSON_HEADERS,

@@ -8,6 +8,7 @@ for (const envKey of [
   'STRIPE_WEBHOOK_SECRET',
   'GOOGLE_SHEETS_ID',
   'GOOGLE_SHEETS_TAB',
+  'GOOGLE_SHEETS_BOOKINGS_TAB',
   'GOOGLE_SERVICE_ACCOUNT_EMAIL',
   'GOOGLE_PRIVATE_KEY',
   'SMTP_HOST',
@@ -56,6 +57,8 @@ const {
   resetAlertCooldownsForTests,
 } = require('../netlify/functions/_lib/mailer');
 const {
+  BOOKING_HEADER_ROW,
+  appendBookingEntry,
   isGermanDateExpired,
   recordMultipleVoucherSales,
   markVoucherEmailStatus,
@@ -75,6 +78,7 @@ const downloadVoucher = require('../netlify/functions/download-voucher');
 const stripeWebhook = require('../netlify/functions/stripe-webhook');
 const adminVoucher = require('../netlify/functions/admin-voucher');
 const voucherStatus = require('../netlify/functions/voucher-status');
+const submissionCreated = require('../netlify/functions/submission-created');
 
 async function run() {
   console.log('1/6 Prüfe Code-Generierung, Metadaten-Parser & Sanitizer ...');
@@ -84,6 +88,9 @@ async function run() {
     assert(!/[0O1IL]/.test(code.slice(3)), `Verwechselbares Zeichen enthalten: ${code}`);
   }
   assert.strictEqual(sanitizeForSheet('=IMPORTXML("http://evil")'), '\'=IMPORTXML("http://evil")');
+  assert.strictEqual(sanitizeForSheet('+SUM(A1:A2)'), '\'+SUM(A1:A2)');
+  assert.strictEqual(sanitizeForSheet('+49 15565 956297'), '+49 15565 956297');
+  assert.strictEqual(sanitizeForSheet('Zeile 1\n=CMD()'), 'Zeile 1 =CMD()');
   assert.strictEqual(sanitizeTextField('  ÄÖÜäöüß & Co. 🎉  ', 45), 'ÄÖÜäöüß & Co.');
   assert.strictEqual(calculateExpiryDateString(new Date('2026-11-30T12:00:00Z')), '31.12.2029');
   assert.strictEqual(maskEmail('erika@example.de'), 'e***a@example.de');
@@ -272,11 +279,24 @@ async function run() {
       !syncedAgbSample.includes('Kleinunternehmerregelung'),
     'Build-Zeit-Synchronisation auf agb.html fehlgeschlagen'
   );
+  const rawGutscheinForSync = fs.readFileSync(path.join(rootDir, 'gutschein.html'), 'utf8');
+  const syncedGutscheinSample = injectVoucherConfigIntoHtml(rawGutscheinForSync);
+  assert(
+    syncedGutscheinSample.includes('"price": "75.00"') &&
+      syncedGutscheinSample.includes('1 Gutschein (75,00 €)') &&
+      syncedGutscheinSample.includes('5 Gutscheine (375,00 €)') &&
+      syncedGutscheinSample.includes('>75,00 €</span>') &&
+      syncedGutscheinSample.includes('Endpreis inkl. 19 % gesetzlicher MwSt.'),
+    'Build-Zeit-Synchronisation auf gutschein.html fehlgeschlagen'
+  );
   delete process.env.VOUCHER_PRICE_CENTS;
   delete process.env.TAX_MODE;
 
   // Prüfe SEO, Semantik, Barrierefreiheit, Favicon & UX-Details
   const gutscheinHtml = fs.readFileSync(path.join(rootDir, 'gutschein.html'), 'utf8');
+  const gutscheinJsonLdMatch = gutscheinHtml.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
+  assert(gutscheinJsonLdMatch, 'JSON-LD Script-Block in gutschein.html fehlt');
+  JSON.parse(gutscheinJsonLdMatch[1]);
   assert(
     gutscheinHtml.includes('property="og:title"') &&
       gutscheinHtml.includes('property="og:image"') &&
@@ -320,11 +340,22 @@ async function run() {
   assert(faviconStat.size < 10 * 1024, `favicon.png zu groß: ${faviconStat.size} Bytes`);
 
   const checkHtml = fs.readFileSync(path.join(rootDir, 'check.html'), 'utf8');
+  const checkJsContent = fs.readFileSync(path.join(rootDir, 'assets', 'js', 'check.js'), 'utf8');
   assert(!checkHtml.includes('user-scalable=no'), 'Zoom-Sperre in check.html sollte entfernt sein');
   assert(!checkHtml.includes('src="assets/js/jsQR.js"'), 'jsQR.js sollte in check.html lazy geladen werden');
   assert(
     checkHtml.includes('/.netlify/images?url=/assets/images/logo.webp'),
     'check.html sollte das Logo über Netlify Image CDN einbinden'
+  );
+  assert(
+    checkJsContent.includes('isScanningFrame') && checkJsContent.includes('visibilitychange'),
+    'Scanner-Reentrancy-Schutz oder visibilitychange-Auto-Stop in check.js fehlt'
+  );
+  assert(
+    netlifyToml.includes('Permissions-Policy = "geolocation=(), microphone=(), camera=()"') &&
+      netlifyToml.includes('for = "/check.html"') &&
+      netlifyToml.includes('camera=(self)'),
+    'Permissions-Policy sollte Kamera global sperren und nur auf /check.html erlauben'
   );
 
   const datenschutzHtml = fs.readFileSync(path.join(rootDir, 'datenschutz.html'), 'utf8');
@@ -1195,6 +1226,7 @@ async function run() {
           invoicePdfBuffer: Buffer.from('invoice-pdf'),
         });
 
+        assert.strictEqual(capturedTransportConfig.pool, true, 'SMTP Connection-Pooling sollte für Gutschein-Versand aktiv sein');
         assert.strictEqual(capturedTransportConfig.connectionTimeout, 8000, 'SMTP connectionTimeout fehlt');
         assert.strictEqual(capturedTransportConfig.socketTimeout, 18000, 'SMTP socketTimeout fehlt');
         assert.strictEqual(sentVoucherMails.length, 2);
@@ -1321,7 +1353,147 @@ async function run() {
     }
   }
 
-  console.log('\nALLE 9 TESTSUITEN (INKL. BLOBS-LOCKOUT, TARPIT-SCHUTZ, A:D-CACHE & TOCTOU-LOCK) ERFOLGREICH BESTANDEN!');
+  console.log('10/10 Prüfe Buchungen-und-Anfragen (Kopfzeile, Duplikatschutz, Telefonnummer & Fehleralarm) ...');
+  {
+    const { privateKey: pk10 } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+    process.env.GOOGLE_SHEETS_ID = 'mock_sheet_10';
+    process.env.GOOGLE_SHEETS_BOOKINGS_TAB = 'Buchungen-und-Anfragen';
+    process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL = 'test@mock.iam.gserviceaccount.com';
+    process.env.GOOGLE_PRIVATE_KEY = pk10.export({ type: 'pkcs8', format: 'pem' });
+    resetSheetsCachesForTests();
+
+    const bookingRows = [];
+    let failBookingsApi = false;
+    const origFetch10 = global.fetch;
+    global.fetch = async (url, init = {}) => {
+      const u = String(url);
+      if (u === 'https://oauth2.googleapis.com/token') {
+        return { ok: true, status: 200, json: async () => ({ access_token: 'tok10', expires_in: 3600 }) };
+      }
+      if (failBookingsApi) {
+        return { ok: false, status: 400, text: async () => 'Unable to parse range' };
+      }
+      if (u.includes(':append')) {
+        const parsed = JSON.parse(init.body || '{}');
+        for (const r of parsed.values || []) {
+          bookingRows.push([...r]);
+        }
+        return { ok: true, status: 200, json: async () => ({ updates: {} }) };
+      }
+      if (u.includes('/values/')) {
+        const decoded = decodeURIComponent(u.split('/values/')[1].split('?')[0]);
+        assert(
+          decoded.startsWith("'Buchungen-und-Anfragen'!"),
+          `Tab-Name mit Bindestrichen muss gequotet sein: ${decoded}`
+        );
+        const rangePart = decoded.split('!')[1];
+        if (rangePart === 'H:H') {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ values: bookingRows.map((r) => [r[7] || '']) }),
+          };
+        }
+        if (rangePart === 'A1:H1') {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ values: bookingRows.length > 0 ? [bookingRows[0]] : [] }),
+          };
+        }
+      }
+      throw new Error(`Unerwarteter Fetch in Suite 10: ${u}`);
+    };
+
+    try {
+      const formEvent = {
+        body: JSON.stringify({
+          payload: {
+            id: 'sub_12345',
+            form_name: 'buchungsanfrage',
+            created_at: '2026-12-16T14:30:00Z',
+            data: {
+              vorname: 'Max 🎉',
+              nachname: 'Mustermann',
+              email: 'max@example.de',
+              phone: '+49 15565 956297',
+              participants: '4 Personen',
+              gutscheinnummer: 'he-7k4m-9p2x',
+              date: '2026-12-20',
+              time: '14:00',
+              message: 'Kinderwagen\ndabei',
+            },
+          },
+        }),
+      };
+
+      // Erster Eintrag in ein komplett leeres Blatt muss automatisch BOOKING_HEADER_ROW + Datenzeile schreiben
+      const resSub1 = await submissionCreated.handler(formEvent);
+      assert.strictEqual(resSub1.statusCode, 200);
+      assert.strictEqual(bookingRows.length, 2, 'Leeres Blatt muss Kopfzeile + 1 Buchungszeile erhalten');
+      assert.deepStrictEqual(bookingRows[0], BOOKING_HEADER_ROW);
+      assert.strictEqual(bookingRows[1][1], 'Max Mustermann');
+      assert.strictEqual(bookingRows[1][6], '+49 15565 956297', 'Telefonnummer darf kein führendes Apostroph erhalten');
+      assert.strictEqual(bookingRows[1][7], 'form:sub_12345');
+      assert(
+        bookingRows[1][4].includes('Wunschtermin 20.12.2026 14:00 Uhr') &&
+          bookingRows[1][4].includes('Gutschein HE-7K4M-9P2X') &&
+          bookingRows[1][4].includes('Kinderwagen dabei'),
+        `Unerwartete Notizspalte: ${bookingRows[1][4]}`
+      );
+
+      // Zweiter Aufruf mit derselben Form-ID muss idempotent als Duplikat übersprungen werden
+      const resSubDup = await submissionCreated.handler(formEvent);
+      assert.strictEqual(resSubDup.statusCode, 200);
+      assert.strictEqual(JSON.parse(resSubDup.body).reason, 'duplicate');
+      assert.strictEqual(bookingRows.length, 2, 'Duplikat darf keine weitere Zeile anlegen');
+
+      // Fehlerfall: Sheets-Fehler liefert 500 (für Netlify-Retry) und sendet Admin-Warnmail
+      failBookingsApi = true;
+      const formAlerts = [];
+      const origTransport10 = nodemailer.createTransport;
+      nodemailer.createTransport = () => ({
+        sendMail: async (opts) => {
+          formAlerts.push(opts);
+          return { messageId: 'alert-10' };
+        },
+      });
+      process.env.SMTP_HOST = 'smtp.mock.local';
+      process.env.SMTP_USER = 'info@hall-escape.de';
+      process.env.SMTP_PASS = 'secret';
+      resetAlertCooldownsForTests();
+
+      try {
+        const resSubFail = await submissionCreated.handler({
+          body: JSON.stringify({
+            payload: {
+              id: 'sub_fail_99',
+              form_name: 'buchungsanfrage',
+              data: { vorname: 'Anna', date: '2026-12-24', time: '11:00' },
+            },
+          }),
+        });
+        assert.strictEqual(resSubFail.statusCode, 500);
+        assert.strictEqual(formAlerts.length, 1, 'Sheets-Ausfall bei Formulareingang muss Warnmail senden');
+        assert(formAlerts[0].subject.includes('[WARNUNG Hall Escape]'));
+      } finally {
+        nodemailer.createTransport = origTransport10;
+        delete process.env.SMTP_HOST;
+        delete process.env.SMTP_USER;
+        delete process.env.SMTP_PASS;
+        resetAlertCooldownsForTests();
+      }
+    } finally {
+      global.fetch = origFetch10;
+      delete process.env.GOOGLE_SHEETS_ID;
+      delete process.env.GOOGLE_SHEETS_BOOKINGS_TAB;
+      delete process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL;
+      delete process.env.GOOGLE_PRIVATE_KEY;
+      resetSheetsCachesForTests();
+    }
+  }
+
+  console.log('\nALLE 10 TESTSUITEN (INKL. BUCHUNGEN-UND-ANFRAGEN, BLOBS-LOCKOUT, TARPIT-SCHUTZ & TOCTOU-LOCK) ERFOLGREICH BESTANDEN!');
 }
 
 run().catch((err) => {
