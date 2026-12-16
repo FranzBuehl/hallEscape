@@ -685,118 +685,373 @@
   </section>
 
   <!-- GOOGLE BEWERTUNGEN / VERTRAUEN -->
-  <section id="bewertungen" class="py-20 bg-white border-b border-slate-200">
+  <section id="bewertungen" class="py-20 bg-slate-50 border-b border-slate-200">
     <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
-      
-      <div class="flex flex-col md:flex-row items-center justify-between gap-6 mb-12">
-        <div>
-          <div class="flex items-center gap-2 text-amber-500 mb-2">
-            <span class="text-xl">★★★★★</span>
-            <span class="text-sm font-bold text-slate-900">5.0 von 5 Sternen auf Google</span>
+
+      <div class="flex flex-col md:flex-row items-center justify-between gap-6 mb-10">
+        <div class="text-center md:text-left">
+          <div class="flex items-center justify-center md:justify-start gap-2 text-amber-500 mb-2">
+            <span class="text-xl" aria-hidden="true">★★★★★</span>
+            <span class="text-sm font-bold text-slate-900">5.0 von 5 Sternen auf Google &amp; GetYourGuide</span>
           </div>
           <h2 class="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
-            Das sagen die Spieler auf Google
+            Das sagen unsere Spieler
           </h2>
           <p class="text-sm text-slate-600 mt-1">
             Echte Erlebnisse von Teams, die Schwäbisch Hall mit der Rätseltasche erkundet haben.
           </p>
         </div>
         <div>
-          <a href="https://maps.app.goo.gl/fkzytxtFseKyUopQ9" target="_blank" rel="noopener noreferrer" 
-             class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-800 text-sm font-bold border border-slate-300 shadow-sm transition-colors">
+          <a href="https://maps.app.goo.gl/fkzytxtFseKyUopQ9" target="_blank" rel="noopener noreferrer"
+             class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-white hover:bg-slate-100 text-slate-800 text-sm font-bold border border-slate-300 shadow-sm transition-colors">
             <svg class="w-4 h-4 text-amber-600" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15 10.5a3 3 0 11-6 0 3 3 0 016 0z" /><path stroke-linecap="round" stroke-linejoin="round" d="M19.5 10.5c0 7.142-7.5 11.25-7.5 11.25S4.5 17.642 4.5 10.5a7.5 7.5 0 1115 0z" /></svg>
             Alle Google Rezensionen ansehen
           </a>
         </div>
       </div>
 
-      <!-- Testimonials Grid -->
-      <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-        
-        <!-- Review 1: Mira Knörzer -->
-        <div class="bg-slate-50 p-7 rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between">
-          <div>
-            <div class="flex text-amber-400 text-sm mb-3">★★★★★</div>
-            <p class="text-sm text-slate-700 leading-relaxed mb-3">
-              „Wir haben schon häufiger Exit Games bzw. auch Escape Rooms gespielt. Beim Hall Escape kam als Besonderheit hinzu, dass wir nebenbei unsere Geburtsstadt zu Fuß erkundet haben und so die eine oder andere neue Ecke entdecken konnten.“
-            </p>
-            <p class="text-sm text-slate-700 leading-relaxed mb-3">
-              „Die liebevoll gepackte Tasche mit kleiner Belohnung am Ende hat uns super durch die Stationen geleitet – ohne Zeitdruck, sodass gleichzeitig ein gemütliches Bummeln durch Hall möglich war.“
-            </p>
-            <p class="text-sm text-slate-700 leading-relaxed italic mb-4">
-              „Die Rätsel sind sehr abwechslungsreich und auf angenehmem Niveau. Wir hatten viel Spaß und können die Tour sehr empfehlen!“
-            </p>
-          </div>
-          <div class="flex items-center gap-3 pt-4 border-t border-slate-200">
-            <div class="w-10 h-10 rounded-full bg-amber-500 text-slate-950 font-bold flex items-center justify-center text-sm">
-              M
+      <!-- Bewertungs-Karussell -->
+      <div id="reviewsCarousel" class="relative md:px-10">
+
+        <button id="reviewsPrevBtn" type="button" aria-label="Vorherige Bewertungen"
+                class="hidden md:flex items-center justify-center w-8 h-8 rounded-full text-slate-400 hover:text-slate-700 hover:scale-105 transition absolute left-0 top-1/2 -translate-y-1/2 z-10">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7" /></svg>
+        </button>
+
+        <div id="reviewsTrack"
+             class="flex gap-3.5 overflow-x-auto snap-x snap-mandatory scroll-smooth no-scrollbar py-2.5 px-1 items-start">
+
+          <!-- Review 1: Mira Knörzer -->
+          <article class="review-card shrink-0 snap-start w-full sm:w-[calc((100%-14px)/2)] md:w-[calc((100%-28px)/3)] lg:w-[calc((100%-42px)/4)] bg-white text-slate-900 rounded-2xl p-4 min-h-[196px] border border-slate-200/70 shadow-[0_4px_10px_rgba(15,23,42,0.08)] flex flex-col gap-2.5">
+            <div class="flex items-center gap-2.5">
+              <div class="w-[30px] h-[30px] rounded-full bg-amber-500 text-slate-950 font-semibold flex items-center justify-center text-[13px] shrink-0">
+                M
+              </div>
+              <div class="flex-1 min-w-0 flex flex-col">
+                <span class="text-[15px] font-bold text-slate-900 leading-tight truncate">Mira Knörzer</span>
+                <span class="text-xs text-slate-500 leading-tight">Google Rezension</span>
+              </div>
+              <svg class="w-[22px] h-[22px] shrink-0 self-start" viewBox="0 0 24 24" aria-hidden="true">
+                <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
+                <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
+                <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/>
+                <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/>
+              </svg>
             </div>
-            <div>
-              <span class="block font-bold text-sm text-slate-900">Mira Knörzer</span>
-              <span class="block text-xs text-slate-600">Google Rezension • 5 Sterne</span>
+
+            <div class="inline-flex items-center gap-0.5 text-[#E8B91D]" role="img" aria-label="5 von 5 Sternen">
+              <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
+              <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
+              <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
+              <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
+              <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
             </div>
-          </div>
+
+            <p class="review-text text-sm text-slate-800 leading-relaxed whitespace-pre-line line-clamp-3">„Wir haben schon häufiger Exit Games bzw. auch Escape Rooms gespielt. Beim Hall Escape kam als Besonderheit hinzu, dass wir nebenbei unsere Geburtsstadt zu Fuß erkundet haben und so die eine oder andere neue Ecke entdecken konnten.“
+
+„Die liebevoll gepackte Tasche mit kleiner Belohnung am Ende hat uns super durch die Stationen geleitet – ohne Zeitdruck, sodass gleichzeitig ein gemütliches Bummeln durch Hall möglich war.“
+
+„Die Rätsel sind sehr abwechslungsreich und auf angenehmem Niveau. Wir hatten viel Spaß und können die Tour sehr empfehlen!“</p>
+
+            <button type="button" class="review-toggle hidden self-start text-xs font-semibold text-slate-900 hover:opacity-75 transition-opacity mt-0.5" aria-expanded="false">
+              Mehr lesen
+            </button>
+          </article>
+
+          <!-- Review 2: Marco L. -->
+          <article class="review-card shrink-0 snap-start w-full sm:w-[calc((100%-14px)/2)] md:w-[calc((100%-28px)/3)] lg:w-[calc((100%-42px)/4)] bg-white text-slate-900 rounded-2xl p-4 min-h-[196px] border border-slate-200/70 shadow-[0_4px_10px_rgba(15,23,42,0.08)] flex flex-col gap-2.5">
+            <div class="flex items-center gap-2.5">
+              <div class="w-[30px] h-[30px] rounded-full bg-slate-800 text-white font-semibold flex items-center justify-center text-[13px] shrink-0">
+                M
+              </div>
+              <div class="flex-1 min-w-0 flex flex-col">
+                <span class="text-[15px] font-bold text-slate-900 leading-tight truncate">Marco L.</span>
+                <span class="text-xs text-slate-500 leading-tight">Google Rezension</span>
+              </div>
+              <svg class="w-[22px] h-[22px] shrink-0 self-start" viewBox="0 0 24 24" aria-hidden="true">
+                <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
+                <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
+                <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/>
+                <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/>
+              </svg>
+            </div>
+
+            <div class="inline-flex items-center gap-0.5 text-[#E8B91D]" role="img" aria-label="5 von 5 Sternen">
+              <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
+              <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
+              <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
+              <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
+              <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
+            </div>
+
+            <p class="review-text text-sm text-slate-800 leading-relaxed whitespace-pre-line line-clamp-3">„Absolut empfehlenswert! Spannende und abwechslungsreiche Rätsel, bei denen man nicht nur Freude beim Lösen hat, sondern auch das wunderschöne Schwäbisch Hall noch einmal ganz anders wahrnehmen kann.“
+
+„Besonders gefallen hat uns, wie gut die Rätsel aus der Umgebung entstanden sind und dadurch nie erzwungen wirken. Die Rätseltasche rundet die Escape Tour super ab. Wir hoffen auf jeden Fall auf ein weiteres Escape Game.“</p>
+
+            <button type="button" class="review-toggle hidden self-start text-xs font-semibold text-slate-900 hover:opacity-75 transition-opacity mt-0.5" aria-expanded="false">
+              Mehr lesen
+            </button>
+          </article>
+
+          <!-- Review 3: Malou Bandtel (Google) -->
+          <article class="review-card shrink-0 snap-start w-full sm:w-[calc((100%-14px)/2)] md:w-[calc((100%-28px)/3)] lg:w-[calc((100%-42px)/4)] bg-white text-slate-900 rounded-2xl p-4 min-h-[196px] border border-slate-200/70 shadow-[0_4px_10px_rgba(15,23,42,0.08)] flex flex-col gap-2.5">
+            <div class="flex items-center gap-2.5">
+              <div class="w-[30px] h-[30px] rounded-full bg-rose-600 text-white font-semibold flex items-center justify-center text-[13px] shrink-0">
+                M
+              </div>
+              <div class="flex-1 min-w-0 flex flex-col">
+                <span class="text-[15px] font-bold text-slate-900 leading-tight truncate">Malou Bandtel</span>
+                <span class="text-xs text-slate-500 leading-tight">Google Rezension</span>
+              </div>
+              <svg class="w-[22px] h-[22px] shrink-0 self-start" viewBox="0 0 24 24" aria-hidden="true">
+                <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
+                <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
+                <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/>
+                <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/>
+              </svg>
+            </div>
+
+            <div class="inline-flex items-center gap-0.5 text-[#E8B91D]" role="img" aria-label="5 von 5 Sternen">
+              <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
+              <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
+              <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
+              <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
+              <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
+            </div>
+
+            <p class="review-text text-sm text-slate-800 leading-relaxed whitespace-pre-line line-clamp-3">„⭐⭐⭐⭐⭐ Absolut genial – eine klare Empfehlung! 🤩
+
+Was für eine coole Idee und was für ein tolles Erlebnis! 😍 Ich bin wirklich begeistert! Hier steckt so viel Kreativität, Liebe zum Detail und Herzblut drin.
+
+Einfach mal etwas anderes erleben, gemeinsam Spaß haben und sich auf ein kleines Abenteuer einlassen – genau solche Erlebnisse bleiben in Erinnerung!
+
+Von mir gibt’s eine absolute Herzensempfehlung! ❤️ Wer Lust auf etwas Besonderes hat, sollte sich das definitiv nicht entgehen lassen. Wir kommen gerne wieder! 🤩“</p>
+
+            <button type="button" class="review-toggle hidden self-start text-xs font-semibold text-slate-900 hover:opacity-75 transition-opacity mt-0.5" aria-expanded="false">
+              Mehr lesen
+            </button>
+          </article>
+
+          <!-- Review 3: Fabio 7777 -->
+          <article class="review-card shrink-0 snap-start w-full sm:w-[calc((100%-14px)/2)] md:w-[calc((100%-28px)/3)] lg:w-[calc((100%-42px)/4)] bg-white text-slate-900 rounded-2xl p-4 min-h-[196px] border border-slate-200/70 shadow-[0_4px_10px_rgba(15,23,42,0.08)] flex flex-col gap-2.5">
+            <div class="flex items-center gap-2.5">
+              <div class="w-[30px] h-[30px] rounded-full bg-emerald-600 text-white font-semibold flex items-center justify-center text-[13px] shrink-0">
+                F
+              </div>
+              <div class="flex-1 min-w-0 flex flex-col">
+                <span class="text-[15px] font-bold text-slate-900 leading-tight truncate">Fabio 7777</span>
+                <span class="text-xs text-slate-500 leading-tight">Google Rezension</span>
+              </div>
+              <svg class="w-[22px] h-[22px] shrink-0 self-start" viewBox="0 0 24 24" aria-hidden="true">
+                <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
+                <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
+                <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/>
+                <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/>
+              </svg>
+            </div>
+
+            <div class="inline-flex items-center gap-0.5 text-[#E8B91D]" role="img" aria-label="5 von 5 Sternen">
+              <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
+              <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
+              <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
+              <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
+              <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
+            </div>
+
+            <p class="review-text text-sm text-slate-800 leading-relaxed whitespace-pre-line line-clamp-3">„Richtig coole Tour und super Rätsel! Jeder Schwierigkeitsgrad ist dabei und man entdeckt Ecken in Schwäbisch Hall, die man noch gar nicht kennt!“</p>
+
+            <button type="button" class="review-toggle hidden self-start text-xs font-semibold text-slate-900 hover:opacity-75 transition-opacity mt-0.5" aria-expanded="false">
+              Mehr lesen
+            </button>
+          </article>
+
+          <!-- Review 4: Ed Die -->
+          <article class="review-card shrink-0 snap-start w-full sm:w-[calc((100%-14px)/2)] md:w-[calc((100%-28px)/3)] lg:w-[calc((100%-42px)/4)] bg-white text-slate-900 rounded-2xl p-4 min-h-[196px] border border-slate-200/70 shadow-[0_4px_10px_rgba(15,23,42,0.08)] flex flex-col gap-2.5">
+            <div class="flex items-center gap-2.5">
+              <div class="w-[30px] h-[30px] rounded-full bg-amber-600 text-white font-semibold flex items-center justify-center text-[13px] shrink-0">
+                E
+              </div>
+              <div class="flex-1 min-w-0 flex flex-col">
+                <span class="text-[15px] font-bold text-slate-900 leading-tight truncate">Ed Die</span>
+                <span class="text-xs text-slate-500 leading-tight">Google Rezension</span>
+              </div>
+              <svg class="w-[22px] h-[22px] shrink-0 self-start" viewBox="0 0 24 24" aria-hidden="true">
+                <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
+                <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
+                <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/>
+                <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/>
+              </svg>
+            </div>
+
+            <div class="inline-flex items-center gap-0.5 text-[#E8B91D]" role="img" aria-label="5 von 5 Sternen">
+              <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
+              <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
+              <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
+              <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
+              <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
+            </div>
+
+            <p class="review-text text-sm text-slate-800 leading-relaxed whitespace-pre-line line-clamp-3">„Es hat eine Menge Spaß gemacht. Durch die Tour habe ich Ecken und Orte in Hall festgestellt, die ich sonst noch nicht so gesehen habe. GG WP“</p>
+
+            <button type="button" class="review-toggle hidden self-start text-xs font-semibold text-slate-900 hover:opacity-75 transition-opacity mt-0.5" aria-expanded="false">
+              Mehr lesen
+            </button>
+          </article>
+
+          <!-- Review 5: Florian Klupp (Google) -->
+          <article class="review-card shrink-0 snap-start w-full sm:w-[calc((100%-14px)/2)] md:w-[calc((100%-28px)/3)] lg:w-[calc((100%-42px)/4)] bg-white text-slate-900 rounded-2xl p-4 min-h-[196px] border border-slate-200/70 shadow-[0_4px_10px_rgba(15,23,42,0.08)] flex flex-col gap-2.5">
+            <div class="flex items-center gap-2.5">
+              <div class="w-[30px] h-[30px] rounded-full bg-sky-600 text-white font-semibold flex items-center justify-center text-[13px] shrink-0">
+                F
+              </div>
+              <div class="flex-1 min-w-0 flex flex-col">
+                <span class="text-[15px] font-bold text-slate-900 leading-tight truncate">Florian Klupp</span>
+                <span class="text-xs text-slate-500 leading-tight">Google Rezension</span>
+              </div>
+              <svg class="w-[22px] h-[22px] shrink-0 self-start" viewBox="0 0 24 24" aria-hidden="true">
+                <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
+                <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
+                <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/>
+                <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/>
+              </svg>
+            </div>
+
+            <div class="inline-flex items-center gap-0.5 text-[#E8B91D]" role="img" aria-label="5 von 5 Sternen">
+              <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
+              <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
+              <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
+              <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
+              <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
+            </div>
+
+            <p class="review-text text-sm text-slate-800 leading-relaxed whitespace-pre-line line-clamp-3">„Klare Empfehlung für alle, die gerne rätseln und Escape Games mögen!
+
+Das Outdoor Escape Game führt einen über verschiedene Stationen quer durch Schwäbisch Hall. Am Ende hat man gut 4 Kilometer zurückgelegt, war an der frischen Luft und hat nebenbei jede Menge abwechslungsreiche Rätsel gelöst.
+
+Besonders gut gefallen hat uns, dass die Rätsel wirklich unterschiedlich aufgebaut sind und man immer wieder auf andere Dinge achten muss. Wir waren zu dritt unterwegs und jeder konnte an verschiedenen Stellen seine Ideen einbringen. Es wird also definitiv nicht langweilig!
+
+Was ich ebenfalls positiv finde: Das gesamte Spiel ist so aufgebaut, dass man es komplett eigenständig lösen kann. Alles ist verständlich erklärt, die Rätsel bauen logisch aufeinander auf und falls man doch mal auf dem Schlauch steht, helfen die integrierten Tipps zuverlässig weiter. Man braucht also keine zusätzliche Unterstützung.
+
+Ein kleiner Hinweis: Bei Dunkelheit würde ich das Spiel eher nicht empfehlen, da manche Rätsel dadurch unnötig schwierig werden. Lässt sich aber problemlos einplanen.
+
+Und mit einem Augenzwinkern: Für Bewegungsmuffel oder bei richtig schlechtem Wetter ist das Ganze vielleicht nicht die erste Wahl 😄
+
+Unterm Strich eine wirklich gelungene Kombination aus Bewegung, Stadterkundung und abwechslungsreichen Rätseln. Wer Escape Games mag und gerne gemeinsam knobelt, kommt hier definitiv auf seine Kosten!“</p>
+
+            <button type="button" class="review-toggle hidden self-start text-xs font-semibold text-slate-900 hover:opacity-75 transition-opacity mt-0.5" aria-expanded="false">
+              Mehr lesen
+            </button>
+          </article>
+
+          <!-- Review 6: Marius Juicy (Google) -->
+          <article class="review-card shrink-0 snap-start w-full sm:w-[calc((100%-14px)/2)] md:w-[calc((100%-28px)/3)] lg:w-[calc((100%-42px)/4)] bg-white text-slate-900 rounded-2xl p-4 min-h-[196px] border border-slate-200/70 shadow-[0_4px_10px_rgba(15,23,42,0.08)] flex flex-col gap-2.5">
+            <div class="flex items-center gap-2.5">
+              <div class="w-[30px] h-[30px] rounded-full bg-indigo-600 text-white font-semibold flex items-center justify-center text-[13px] shrink-0">
+                M
+              </div>
+              <div class="flex-1 min-w-0 flex flex-col">
+                <span class="text-[15px] font-bold text-slate-900 leading-tight truncate">Marius Juicy</span>
+                <span class="text-xs text-slate-500 leading-tight">Google Rezension</span>
+              </div>
+              <svg class="w-[22px] h-[22px] shrink-0 self-start" viewBox="0 0 24 24" aria-hidden="true">
+                <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
+                <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
+                <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/>
+                <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/>
+              </svg>
+            </div>
+
+            <div class="inline-flex items-center gap-0.5 text-[#E8B91D]" role="img" aria-label="5 von 5 Sternen">
+              <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
+              <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
+              <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
+              <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
+              <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
+            </div>
+
+            <p class="review-text text-sm text-slate-800 leading-relaxed whitespace-pre-line line-clamp-3">„Rätselspaß im wunderschönen Schwäbisch Hall ☺️
+
+Ich habe einen Gutschein für Hall Escape zum Geburtstag bekommen und daraus wurde ein richtig schöner Geburtstagsausflug! Schon die Terminvereinbarung und die Abholung der Rätselausrüstung waren total unkompliziert.
+
+Das Spiel ist liebevoll gestaltet und bis ins Detail durchdacht. Man merkt, wie viel Herzblut und Kreativität in den abwechslungsreichen, kniffligen Rätseln stecken. Wir waren zu viert unterwegs und alle hatten großen Spaß. Ganz nebenbei entdeckt man die wunderschöne Stadt eine kleine Stadtführung inklusive! Alles ist bequem zu Fuß erreichbar.
+
+Nach knapp zwei Stunden hatten wir das Rätsel gelöst, sogar ganz ohne Hinweise. Ein tolles gemeinsames Erlebnis, an das wir gerne zurückdenken. Vielen Dank dafür und eine klare Empfehlung! 😊“</p>
+
+            <button type="button" class="review-toggle hidden self-start text-xs font-semibold text-slate-900 hover:opacity-75 transition-opacity mt-0.5" aria-expanded="false">
+              Mehr lesen
+            </button>
+          </article>
+
+          <!-- Review 8: GetYourGuide-Reisende:r -->
+          <article class="review-card shrink-0 snap-start w-full sm:w-[calc((100%-14px)/2)] md:w-[calc((100%-28px)/3)] lg:w-[calc((100%-42px)/4)] bg-white text-slate-900 rounded-2xl p-4 min-h-[196px] border border-slate-200/70 shadow-[0_4px_10px_rgba(15,23,42,0.08)] flex flex-col gap-2.5">
+            <div class="flex items-center gap-2.5">
+              <div class="w-[30px] h-[30px] rounded-full bg-[#FF5533] text-white font-semibold flex items-center justify-center text-[13px] shrink-0">
+                G
+              </div>
+              <div class="flex-1 min-w-0 flex flex-col">
+                <span class="text-[15px] font-bold text-slate-900 leading-tight truncate">GetYourGuide-Reisende:r</span>
+                <span class="text-xs text-slate-500 leading-tight">GetYourGuide</span>
+              </div>
+              <span class="w-[22px] h-[22px] rounded-[5px] bg-[#FF5533] text-white text-[8px] font-extrabold tracking-tighter flex items-center justify-center shrink-0 self-start" aria-hidden="true">GYG</span>
+            </div>
+
+            <div class="inline-flex items-center gap-0.5 text-[#E8B91D]" role="img" aria-label="5 von 5 Sternen">
+              <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
+              <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
+              <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
+              <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
+              <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
+            </div>
+
+            <p class="review-text text-sm text-slate-800 leading-relaxed whitespace-pre-line line-clamp-3">„Sehr gut, die Tour war mit viel Phantasie und Spaß auf jeden Fall Wiederholungsreif. Alles hat sehr gut geklappt Das Material war gut organisiert und der Veranstalter zuverlässig Von uns Daumen hoch und vielen Dank“</p>
+
+            <button type="button" class="review-toggle hidden self-start text-xs font-semibold text-slate-900 hover:opacity-75 transition-opacity mt-0.5" aria-expanded="false">
+              Mehr lesen
+            </button>
+          </article>
+
+          <!-- Review 9: Jakob Waldvogel (Google) -->
+          <article class="review-card shrink-0 snap-start w-full sm:w-[calc((100%-14px)/2)] md:w-[calc((100%-28px)/3)] lg:w-[calc((100%-42px)/4)] bg-white text-slate-900 rounded-2xl p-4 min-h-[196px] border border-slate-200/70 shadow-[0_4px_10px_rgba(15,23,42,0.08)] flex flex-col gap-2.5">
+            <div class="flex items-center gap-2.5">
+              <div class="w-[30px] h-[30px] rounded-full bg-teal-600 text-white font-semibold flex items-center justify-center text-[13px] shrink-0">
+                J
+              </div>
+              <div class="flex-1 min-w-0 flex flex-col">
+                <span class="text-[15px] font-bold text-slate-900 leading-tight truncate">Jakob Waldvogel</span>
+                <span class="text-xs text-slate-500 leading-tight">Google Rezension</span>
+              </div>
+              <svg class="w-[22px] h-[22px] shrink-0 self-start" viewBox="0 0 24 24" aria-hidden="true">
+                <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
+                <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
+                <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/>
+                <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/>
+              </svg>
+            </div>
+
+            <div class="inline-flex items-center gap-0.5 text-[#E8B91D]" role="img" aria-label="5 von 5 Sternen">
+              <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
+              <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
+              <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
+              <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
+              <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
+            </div>
+
+            <p class="review-text text-sm text-slate-800 leading-relaxed whitespace-pre-line line-clamp-3">„Richtig spaßig!“</p>
+
+            <button type="button" class="review-toggle hidden self-start text-xs font-semibold text-slate-900 hover:opacity-75 transition-opacity mt-0.5" aria-expanded="false">
+              Mehr lesen
+            </button>
+          </article>
+
         </div>
 
-        <!-- Review 2: Marco L -->
-        <div class="bg-slate-50 p-7 rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between">
-          <div>
-            <div class="flex text-amber-400 text-sm mb-3">★★★★★</div>
-            <p class="text-sm text-slate-700 leading-relaxed mb-3">
-              „Absolut empfehlenswert! Spannende und abwechslungsreiche Rätsel, bei denen man nicht nur Freude beim Lösen hat, sondern auch das wunderschöne Schwäbisch Hall noch einmal ganz anders wahrnehmen kann.“
-            </p>
-            <p class="text-sm text-slate-700 leading-relaxed italic mb-4">
-              „Besonders gefallen hat uns, wie gut die Rätsel aus der Umgebung entstanden sind und dadurch nie erzwungen wirken. Die Rätseltasche rundet die Escape Tour super ab. Wir hoffen auf jeden Fall auf ein weiteres Escape Game.“
-            </p>
-          </div>
-          <div class="flex items-center gap-3 pt-4 border-t border-slate-200">
-            <div class="w-10 h-10 rounded-full bg-slate-800 text-white font-bold flex items-center justify-center text-sm">
-              M
-            </div>
-            <div>
-              <span class="block font-bold text-sm text-slate-900">Marco L.</span>
-              <span class="block text-xs text-slate-600">Google Rezension • 5 Sterne</span>
-            </div>
-          </div>
-        </div>
+        <button id="reviewsNextBtn" type="button" aria-label="Nächste Bewertungen"
+                class="hidden md:flex items-center justify-center w-8 h-8 rounded-full text-slate-400 hover:text-slate-700 hover:scale-105 transition absolute right-0 top-1/2 -translate-y-1/2 z-10">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" /></svg>
+        </button>
 
-        <!-- Review 3: Fabio 7777 -->
-        <div class="bg-slate-50 p-7 rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between">
-          <div>
-            <div class="flex text-amber-400 text-sm mb-3">★★★★★</div>
-            <p class="text-sm text-slate-700 leading-relaxed italic mb-4">
-              „Richtig coole Tour und super Rätsel! Jeder Schwierigkeitsgrad ist dabei und man entdeckt Ecken in Schwäbisch Hall, die man noch gar nicht kennt!“
-            </p>
-          </div>
-          <div class="flex items-center gap-3 pt-4 border-t border-slate-200">
-            <div class="w-10 h-10 rounded-full bg-emerald-600 text-white font-bold flex items-center justify-center text-sm">
-              F
-            </div>
-            <div>
-              <span class="block font-bold text-sm text-slate-900">Fabio 7777</span>
-              <span class="block text-xs text-slate-600">Google Rezension • 5 Sterne</span>
-            </div>
-          </div>
-        </div>
-
-        <!-- Review 4: Ed Die -->
-        <div class="bg-slate-50 p-7 rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between">
-          <div>
-            <div class="flex text-amber-400 text-sm mb-3">★★★★★</div>
-            <p class="text-sm text-slate-700 leading-relaxed italic mb-4">
-              „Es hat eine Menge Spaß gemacht. Durch die Tour habe ich Ecken und Orte in Hall festgestellt, die ich sonst noch nicht so gesehen habe. GG WP“
-            </p>
-          </div>
-          <div class="flex items-center gap-3 pt-4 border-t border-slate-200">
-            <div class="w-10 h-10 rounded-full bg-amber-600 text-white font-bold flex items-center justify-center text-sm">
-              E
-            </div>
-            <div>
-              <span class="block font-bold text-sm text-slate-900">Ed Die</span>
-              <span class="block text-xs text-slate-600">Google Rezension • 5 Sterne</span>
-            </div>
-          </div>
-        </div>
+        <!-- Mobile Pagination Dots -->
+        <div id="reviewsDots" class="flex md:hidden justify-center items-center gap-[7px] mt-3.5" aria-label="Bewertungsseiten"></div>
 
       </div>
 
