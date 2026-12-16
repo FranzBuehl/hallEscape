@@ -226,12 +226,26 @@ exports.handler = async (event) => {
       const unitAmountCents = Math.round(totalAmountCents / quantity);
       const customerDetails = session.customer_details || {};
 
+      const refundedVoucherCodes = vouchersWithStatus
+        .filter((v) => v.refunded)
+        .map((v) => v.voucherCode);
+      const chargeRefundedCents =
+        latestCharge && typeof latestCharge === 'object' && Number(latestCharge.amount_refunded) > 0
+          ? Number(latestCharge.amount_refunded)
+          : 0;
+      const refundedAmountCents =
+        chargeRefundedCents > 0
+          ? chargeRefundedCents
+          : refundedVoucherCodes.length * unitAmountCents;
+
       const invoicePdf = await generateInvoicePdf({
         receiptNumber,
         voucherCodes: vouchersWithStatus.map((v) => v.voucherCode),
         quantity,
         unitPriceCents: unitAmountCents,
         amountCents: totalAmountCents,
+        refundedAmountCents,
+        refundedVoucherCodes,
         issuedDate: issueDateObj,
         expiryDate,
         buyerName: customerDetails.name || '',

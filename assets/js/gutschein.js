@@ -77,13 +77,15 @@
       previewTabsWrapper.classList.remove('hidden');
       previewTabs.innerHTML = '';
       for (let i = 0; i < currentQty; i++) {
+        const isActive = i === activePreviewIdx;
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.textContent = '#' + (i + 1);
-        btn.className =
-          i === activePreviewIdx
-            ? 'px-2.5 py-1 rounded-lg text-xs font-bold bg-amber-500 text-slate-950'
-            : 'px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700';
+        btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+        btn.setAttribute('aria-label', 'Vorschau für Gutschein ' + (i + 1));
+        btn.className = isActive
+          ? 'px-2.5 py-1 rounded-lg text-xs font-bold bg-amber-500 text-slate-950'
+          : 'px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700';
         btn.addEventListener('click', () => {
           activePreviewIdx = i;
           updateLivePreview();

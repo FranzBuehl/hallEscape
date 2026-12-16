@@ -37,7 +37,10 @@ function injectVoucherConfigIntoHtml(htmlContent) {
   const shortEuro = isWholeEuro
     ? `${priceCents / 100} €`
     : `${(priceCents / 100).toFixed(2).replace('.', ',')} €`;
+  const formatFullEuro = (qty = 1) =>
+    `${((priceCents * qty) / 100).toFixed(2).replace('.', ',')} €`;
   const schemaPrice = (priceCents / 100).toFixed(2);
+  const priceValidUntilYear = Math.max(2027, new Date().getFullYear() + 1);
   const perPersonMin = Math.round(priceCents / 100 / 5);
   const perPersonMax = Math.round(priceCents / 100 / 4);
 
@@ -45,6 +48,11 @@ function injectVoucherConfigIntoHtml(htmlContent) {
     taxMode === 'ust_19'
       ? 'Endpreis inkl. 19 % MwSt.'
       : 'Endpreis gem. § 19 UStG (umsatzsteuerfrei)';
+
+  const shopSummaryTaxNote =
+    taxMode === 'ust_19'
+      ? 'Endpreis inkl. 19 % gesetzlicher MwSt.'
+      : 'Endpreis gemäß § 19 UStG (keine Ausweisung von Umsatzsteuer).';
 
   const agbTaxClause =
     taxMode === 'ust_19'
@@ -58,6 +66,19 @@ function injectVoucherConfigIntoHtml(htmlContent) {
     .replace(/60 € Festpreis/g, `${shortEuro} Festpreis`)
     .replace(/"priceRange":\s*"60 €"/g, `"priceRange": "${shortEuro}"`)
     .replace(/"price":\s*"60\.00"/g, `"price": "${schemaPrice}"`)
+    .replace(
+      /"priceValidUntil":\s*"\d{4}-12-31"/g,
+      `"priceValidUntil": "${priceValidUntilYear}-12-31"`
+    )
+    .replace(
+      />([1-5]) (Gutschein(?:e)?) \(\d+,\d{2} €\)</g,
+      (_, q, word) => `>${q} ${word} (${formatFullEuro(Number(q))})<`
+    )
+    .replace(/>60,00 €<\/span>/g, `>${formatFullEuro(1)}</span>`)
+    .replace(
+      /Endpreis gemäß § 19 UStG \(keine Ausweisung von Umsatzsteuer\)\./g,
+      shopSummaryTaxNote
+    )
     .replace(
       />60 € <span class="text-xs font-normal text-slate-300">pro Gruppe<\/span>/g,
       `>${shortEuro} <span class="text-xs font-normal text-slate-300">pro Gruppe</span>`

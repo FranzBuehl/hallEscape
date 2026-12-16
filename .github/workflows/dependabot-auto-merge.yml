@@ -1,20 +1,23 @@
 name: Dependabot Auto-Merge
 
 on:
-  pull_request_target:
+  pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review]
 
-permissions:
-  contents: write
-  pull-requests: write
+permissions: {}
 
 jobs:
   auto-merge:
     name: Auto-Merge (Patch & Minor)
     runs-on: ubuntu-latest
-    # Nur für offizielle Dependabot-PRs ausführen
-    if: github.event.pull_request.user.login == 'dependabot[bot]'
+    # Nur für offizielle Dependabot-PRs ausführen (eigene PRs werden sauber als "skipped" übersprungen)
+    if: >-
+      github.actor == 'dependabot[bot]' &&
+      github.event.pull_request.user.login == 'dependabot[bot]'
+    permissions:
+      contents: write
+      pull-requests: write
 
     steps:
       - name: Dependabot-Metadaten auslesen

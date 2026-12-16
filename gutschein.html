@@ -23,6 +23,63 @@
   <meta name="twitter:description" content="Personalisierten Gutschein für Hall Escape in Schwäbisch Hall online kaufen – sofort als druckfertiges DIN-A4-PDF &amp; per E-Mail.">
   <meta name="twitter:image" content="https://hall-escape.de/assets/images/hinweis-umgebung.jpg">
 
+  <!-- Schema.org JSON-LD Structured Data für Gutschein-Shop -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "Product",
+        "@id": "https://hall-escape.de/gutschein.html#voucher",
+        "name": "Gutschein: Hall Escape – Outdoor Escape Game Schwäbisch Hall",
+        "description": "Personalisierbarer Erlebnisgutschein für eine Outdoor-Escape-Game-Tour (2–5 Personen, ca. 2–3 Stunden, 4 km Rundweg) in Schwäbisch Hall. Sofort-Download als druckfertiges DIN-A4-PDF und Zustellung per E-Mail.",
+        "image": [
+          "https://hall-escape.de/assets/images/hinweis-umgebung.jpg",
+          "https://hall-escape.de/assets/images/logo.jpg"
+        ],
+        "brand": {
+          "@type": "Brand",
+          "name": "Hall Escape"
+        },
+        "offers": {
+          "@type": "Offer",
+          "url": "https://hall-escape.de/gutschein.html",
+          "priceCurrency": "EUR",
+          "price": "60.00",
+          "priceValidUntil": "2027-12-31",
+          "availability": "https://schema.org/InStock",
+          "itemCondition": "https://schema.org/NewCondition",
+          "shippingDetails": {
+            "@type": "OfferShippingDetails",
+            "shippingRate": {
+              "@type": "MonetaryAmount",
+              "value": "0.00",
+              "currency": "EUR"
+            }
+          }
+        }
+      },
+      {
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+          {
+            "@type": "ListItem",
+            "position": 1,
+            "name": "Startseite",
+            "item": "https://hall-escape.de/"
+          },
+          {
+            "@type": "ListItem",
+            "position": 2,
+            "name": "Gutschein kaufen",
+            "item": "https://hall-escape.de/gutschein.html"
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+
   <link rel="icon" type="image/png" href="assets/images/favicon.png">
   <link rel="stylesheet" href="assets/css/styles.css">
 </head>

@@ -15,7 +15,7 @@ function cleanEnv(val) {
   return String(val || '').trim().replace(/^["']|["']$/g, '');
 }
 
-function createTransporter({ fastFail = false } = {}) {
+function createTransporter({ fastFail = false, pooled = false } = {}) {
   const port = parseInt(cleanEnv(process.env.SMTP_PORT) || '465', 10);
   const secure =
     process.env.SMTP_SECURE !== undefined
@@ -26,6 +26,7 @@ function createTransporter({ fastFail = false } = {}) {
     host: cleanEnv(process.env.SMTP_HOST),
     port,
     secure,
+    ...(pooled ? { pool: true, maxConnections: 1 } : {}),
     ...(fastFail
       ? {
           connectionTimeout: 4000,
@@ -73,7 +74,7 @@ async function sendVoucherEmails({
     throw new Error('SMTP-Zugangsdaten (SMTP_HOST, SMTP_USER, SMTP_PASS) sind nicht gesetzt.');
   }
 
-  const transporter = createTransporter();
+  const transporter = createTransporter({ pooled: true });
   const cleanUser = cleanEnv(process.env.SMTP_USER);
   const fromAddress = cleanEnv(process.env.MAIL_FROM) || `Hall Escape <${cleanUser}>`;
   const notifyTo = cleanEnv(process.env.MAIL_NOTIFY_TO || cleanUser);
@@ -243,39 +244,45 @@ Vollständige AGB & Muster-Widerrufsformular: https://hall-escape.de/agb.html
     });
   }
 
-  await transporter.sendMail({
-    from: fromAddress,
-    to: buyerEmail,
-    replyTo: 'info@hall-escape.de',
-    subject,
-    text: textBody,
-    html: htmlBody,
-    attachments,
-  });
+  try {
+    await transporter.sendMail({
+      from: fromAddress,
+      to: buyerEmail,
+      replyTo: 'info@hall-escape.de',
+      subject,
+      text: textBody,
+      html: htmlBody,
+      attachments,
+    });
 
-  if (notifyTo && notifyTo.toLowerCase() !== buyerEmail.toLowerCase()) {
-    // Nur den schlanken Kaufbeleg (~25 KB) für die Buchhaltung anhängen statt alle großen
-    // Gutschein-PDFs ein zweites Mal hochzuladen (verhindert ~20 MB Upload & Webhook-Timeouts).
-    const adminAttachments = invoicePdfBuffer
-      ? [
-          {
-            filename: `Hall-Escape-Kaufbeleg-${receiptNumber}.pdf`,
-            content: invoicePdfBuffer,
-            contentType: 'application/pdf',
-          },
-        ]
-      : [];
+    if (notifyTo && notifyTo.toLowerCase() !== buyerEmail.toLowerCase()) {
+      // Nur den schlanken Kaufbeleg (~25 KB) für die Buchhaltung anhängen statt alle großen
+      // Gutschein-PDFs ein zweites Mal hochzuladen (verhindert ~20 MB Upload & Webhook-Timeouts).
+      const adminAttachments = invoicePdfBuffer
+        ? [
+            {
+              filename: `Hall-Escape-Kaufbeleg-${receiptNumber}.pdf`,
+              content: invoicePdfBuffer,
+              contentType: 'application/pdf',
+            },
+          ]
+        : [];
 
-    try {
-      await transporter.sendMail({
-        from: fromAddress,
-        to: notifyTo,
-        subject: `[Verkauf] ${vouchers.length}x Gutschein (${amountFormatted}) – ${codesSummary}`,
-        text: `Neue Gutschein-Bestellung (${vouchers.length} Stück)!\n\n${voucherLinesText}\nBelegnummer:     ${receiptNumber}\nAusgestellt am:  ${issuedDate}\nGültig bis:      ${expiryDate}\nKäufer:          ${buyerName || '—'} (${buyerEmail})\nGesamtbetrag:    ${amountFormatted}${downloadUrl ? `\nOnline-Ansicht:  ${downloadUrl}` : ''}\n\nAlle Gutscheine wurden in Google Sheets eingetragen und per E-Mail an den Kunden verschickt.`,
-        attachments: adminAttachments,
-      });
-    } catch (adminErr) {
-      console.warn('[mailer] Interne Benachrichtigungsmail fehlgeschlagen:', adminErr.message);
+      try {
+        await transporter.sendMail({
+          from: fromAddress,
+          to: notifyTo,
+          subject: `[Verkauf] ${vouchers.length}x Gutschein (${amountFormatted}) – ${codesSummary}`,
+          text: `Neue Gutschein-Bestellung (${vouchers.length} Stück)!\n\n${voucherLinesText}\nBelegnummer:     ${receiptNumber}\nAusgestellt am:  ${issuedDate}\nGültig bis:      ${expiryDate}\nKäufer:          ${buyerName || '—'} (${buyerEmail})\nGesamtbetrag:    ${amountFormatted}${downloadUrl ? `\nOnline-Ansicht:  ${downloadUrl}` : ''}\n\nAlle Gutscheine wurden in Google Sheets eingetragen und per E-Mail an den Kunden verschickt.`,
+          attachments: adminAttachments,
+        });
+      } catch (adminErr) {
+        console.warn('[mailer] Interne Benachrichtigungsmail fehlgeschlagen:', adminErr.message);
+      }
+    }
+  } finally {
+    if (typeof transporter.close === 'function') {
+      transporter.close();
     }
   }
 }

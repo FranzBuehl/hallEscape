@@ -47,12 +47,19 @@ function sanitizeTextField(input, maxLength = 45) {
 }
 
 /**
- * Schutz gegen Spreadsheet-Formula-Injection (falls jemand in Google Sheets auf USER_ENTERED umstellt).
+ * Schutz gegen Spreadsheet-Formula-Injection (falls jemand in Google Sheets auf USER_ENTERED umstellt
+ * oder die Tabelle als CSV exportiert). Internationale Telefonnummern wie "+49 15565 956297" bleiben
+ * ohne sichtbares führendes Apostroph erhalten, da sie keine Formelsyntax enthalten können.
  */
 function sanitizeForSheet(value) {
   if (value === null || value === undefined) return '';
-  const str = String(value).trim();
-  if (/^[=+\-@]/.test(str)) {
+  const str = String(value)
+    .replace(/[\r\n\t]+/g, ' ')
+    .trim();
+  if (/^\+\d[\d\s()/.-]*$/.test(str)) {
+    return str;
+  }
+  if (/^[=+\-@|]/.test(str)) {
     return `'${str}`;
   }
   return str;

@@ -270,6 +270,11 @@ async function getGoogleAccessToken() {
   return data.access_token;
 }
 
+function quoteSheetTab(tabName) {
+  const clean = String(tabName || '').replace(/^'+|'+$/g, '');
+  return `'${clean.replace(/'/g, "''")}'`;
+}
+
 function getSheetConfig() {
   const rawId = cleanQuotes(process.env.GOOGLE_SHEETS_ID);
   const urlMatch = rawId.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
@@ -277,12 +282,12 @@ function getSheetConfig() {
 
   const configuredTab = cleanQuotes(process.env.GOOGLE_SHEETS_TAB) || 'Gutscheine';
   const tabName = resolvedTabNameCache || configuredTab;
-  return { spreadsheetId, tabName };
+  return { spreadsheetId, tabName, quotedTabName: quoteSheetTab(tabName) };
 }
 
 async function readSheetRange(accessToken, a1ColsRange = 'A:N') {
-  let { spreadsheetId, tabName } = getSheetConfig();
-  let range = encodeURIComponent(`${tabName}!${a1ColsRange}`);
+  let { spreadsheetId, tabName, quotedTabName } = getSheetConfig();
+  let range = encodeURIComponent(`${quotedTabName}!${a1ColsRange}`);
   let url = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${range}`;
 
   let res = await googleFetch(url, {
@@ -300,7 +305,8 @@ async function readSheetRange(accessToken, a1ColsRange = 'A:N') {
       if (firstTitle && firstTitle !== tabName) {
         resolvedTabNameCache = firstTitle;
         tabName = firstTitle;
-        range = encodeURIComponent(`${tabName}!${a1ColsRange}`);
+        quotedTabName = quoteSheetTab(firstTitle);
+        range = encodeURIComponent(`${quotedTabName}!${a1ColsRange}`);
         url = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${range}`;
         res = await googleFetch(url, {
           headers: { Authorization: `Bearer ${accessToken}` },
@@ -330,8 +336,8 @@ async function readAllRows(accessToken) {
  * und gibt das Google-Sheets-Antwortobjekt inkl. `updates.updatedRange` zurück.
  */
 async function appendRawRows(accessToken, rowsMatrix) {
-  const { spreadsheetId, tabName } = getSheetConfig();
-  const range = encodeURIComponent(`${tabName}!A:N`);
+  const { spreadsheetId, quotedTabName } = getSheetConfig();
+  const range = encodeURIComponent(`${quotedTabName}!A:N`);
   const url = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${range}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`;
 
   // Nicht idempotent: Retry nur bei 429 (sonst drohen doppelte Zeilen)
@@ -542,7 +548,7 @@ async function recordMultipleVoucherSales({
   if (!precomputedReceiptNumber && rowNumbers.length > 0 && rowNumbers[0] > 2) {
     const startRow = rowNumbers[0];
     const endRow = rowNumbers[rowNumbers.length - 1];
-    const { tabName } = getSheetConfig();
+    const { quotedTabName } = getSheetConfig();
     const priorRows = await readSheetRange(accessToken, `J1:K${startRow - 1}`);
 
     const competingOrders = new Set();
@@ -557,7 +563,7 @@ async function recordMultipleVoucherSales({
         await batchUpdateValues(
           accessToken,
           rowNumbers.map((r) => ({
-            range: `${tabName}!B${r}:N${r}`,
+            range: `${quotedTabName}!B${r}:N${r}`,
             values: [
               [
                 'Storniert / Duplikat',
@@ -604,7 +610,7 @@ async function recordMultipleVoucherSales({
       receiptNumber = `${yearPrefix}${String(resolvedSeq).padStart(4, '0')}`;
       await batchUpdateValues(accessToken, [
         {
-          range: `${tabName}!J${startRow}:J${endRow}`,
+          range: `${quotedTabName}!J${startRow}:J${endRow}`,
           values: rowNumbers.map(() => [receiptNumber]),
         },
       ]);
@@ -631,12 +637,12 @@ async function markVoucherEmailStatus({ rowNumbers = [], statusText = '' }) {
 
   const label = statusText || `Versendet am ${formatBerlinTimestamp()}`;
   const accessToken = await getGoogleAccessToken();
-  const { tabName } = getSheetConfig();
+  const { quotedTabName } = getSheetConfig();
 
   await batchUpdateValues(
     accessToken,
     rowNumbers.map((rowNum) => ({
-      range: `${tabName}!N${rowNum}`,
+      range: `${quotedTabName}!N${rowNum}`,
       values: [[sanitizeForSheet(label)]],
     }))
   );
@@ -667,7 +673,7 @@ async function markVoucherRefunded({
 
   const accessToken = await getGoogleAccessToken();
   const rows = await readAllRows(accessToken);
-  const { tabName } = getSheetConfig();
+  const { quotedTabName } = getSheetConfig();
 
   const batchEntries = [];
   let updatedCount = 0;
@@ -692,18 +698,18 @@ async function markVoucherRefunded({
         const note = `${existingNote}Erstattet via Stripe am ${timestamp}${refundReason ? ` (${refundReason})` : ''}`;
         batchEntries.push(
           {
-            range: `${tabName}!B${rowNumber}`,
+            range: `${quotedTabName}!B${rowNumber}`,
             values: [['Storniert / Erstattet']],
           },
           {
-            range: `${tabName}!M${rowNumber}`,
+            range: `${quotedTabName}!M${rowNumber}`,
             values: [[sanitizeForSheet(note)]],
           }
         );
       } else {
         const partialNote = `${existingNote}Teilerstattung (${refundAmountFormatted || 'Stripe'}) am ${timestamp} – bitte stornierten Einzelgutschein prüfen`;
         batchEntries.push({
-          range: `${tabName}!M${rowNumber}`,
+          range: `${quotedTabName}!M${rowNumber}`,
           values: [[sanitizeForSheet(partialNote)]],
         });
       }
@@ -967,7 +973,7 @@ async function updateVoucherRedemptionStatus({
   try {
     const accessToken = await getGoogleAccessToken();
     const rows = await readAllRows(accessToken);
-    const { tabName } = getSheetConfig();
+    const { quotedTabName } = getSheetConfig();
 
     for (let i = 1; i < rows.length; i++) {
       const row = rows[i];
@@ -1047,11 +1053,11 @@ async function updateVoucherRedemptionStatus({
 
         await batchUpdateValues(accessToken, [
           {
-            range: `${tabName}!B${rowNumber}`,
+            range: `${quotedTabName}!B${rowNumber}`,
             values: [[nextStatus]],
           },
           {
-            range: `${tabName}!M${rowNumber}`,
+            range: `${quotedTabName}!M${rowNumber}`,
             values: [[sanitizeForSheet(nextNote)]],
           },
         ]);
@@ -1112,8 +1118,9 @@ async function appendBookingEntry({
   const accessToken = await getGoogleAccessToken();
   const { spreadsheetId } = getSheetConfig();
   const tab = getBookingTabName();
-  const quotedTab = `'${tab.replace(/'/g, "''")}'`;
+  const quotedTab = quoteSheetTab(tab);
 
+  let hasExistingRows = false;
   if (reference) {
     const refRes = await googleFetch(
       `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(`${quotedTab}!H:H`)}`,
@@ -1123,9 +1130,25 @@ async function appendBookingEntry({
       throw new Error(`Google Sheets Lesefehler Buchungen (${refRes.status}): ${await refRes.text()}`);
     }
     const refData = await refRes.json();
-    if ((refData.values || []).some((r) => (r[0] || '') === reference)) {
+    const refValues = refData.values || [];
+    hasExistingRows = refValues.length > 0;
+    if (refValues.some((r) => (r[0] || '') === reference)) {
       return { appended: false, reason: 'duplicate' };
     }
+  }
+
+  let isSheetEmpty = false;
+  if (!hasExistingRows) {
+    const headRes = await googleFetch(
+      `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(`${quotedTab}!A1:H1`)}`,
+      { headers: { Authorization: `Bearer ${accessToken}` } }
+    );
+    if (!headRes.ok) {
+      throw new Error(`Google Sheets Lesefehler Buchungen (${headRes.status}): ${await headRes.text()}`);
+    }
+    const headData = await headRes.json();
+    const firstRow = headData.values?.[0] || [];
+    isSheetEmpty = firstRow.length === 0 || firstRow.every((cell) => !String(cell || '').trim());
   }
 
   const row = [
@@ -1139,12 +1162,14 @@ async function appendBookingEntry({
     sanitizeForSheet(reference),
   ];
 
+  const rowsToWrite = isSheetEmpty ? [BOOKING_HEADER_ROW, row] : [row];
+
   const res = await googleFetch(
     `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(`${quotedTab}!A:H`)}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
     {
       method: 'POST',
       headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ values: [row] }),
+      body: JSON.stringify({ values: rowsToWrite }),
     },
     { idempotent: false }
   );
