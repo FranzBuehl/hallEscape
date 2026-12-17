@@ -1129,7 +1129,7 @@ async function appendBookingEntry({
   }
 
   const row = [
-    formatBerlinDate(date),
+    toBerlinSheetSerialDate(date),
     sanitizeForSheet(name || '—'),
     sanitizeForSheet(origin),
     sanitizeForSheet(status),
@@ -1155,13 +1155,22 @@ async function appendBookingEntry({
   return { appended: true };
 }
 
-function formatBerlinDate(date = new Date()) {
-  return new Intl.DateTimeFormat('de-DE', {
+/**
+ * Wandelt ein Datum (Zeitzone Europe/Berlin) in eine Google-Sheets-Seriennummer um
+ * (Tage seit 30.12.1899), damit `valueInputOption=RAW` echte, chronologisch sortierbare Datumswerte schreibt.
+ */
+function toBerlinSheetSerialDate(date = new Date()) {
+  const d = date instanceof Date && !Number.isNaN(date.getTime()) ? date : new Date();
+  const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Europe/Berlin',
-    day: '2-digit',
-    month: '2-digit',
     year: 'numeric',
-  }).format(date);
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(d);
+  const year = Number(parts.find((p) => p.type === 'year')?.value);
+  const month = Number(parts.find((p) => p.type === 'month')?.value);
+  const day = Number(parts.find((p) => p.type === 'day')?.value);
+  return Math.round((Date.UTC(year, month - 1, day) - Date.UTC(1899, 11, 30)) / 86400000);
 }
 
 module.exports = {
